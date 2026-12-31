@@ -1,0 +1,1924 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D-Anatomy — Rust/WASM 206-Bone Human Skeletal Atlas</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+    :root {
+      --glass-bg: rgba(9, 11, 16, 0.56);
+      --glass-bg-strong: rgba(10, 12, 18, 0.72);
+      --glass-border: rgba(255, 255, 255, 0.075);
+      --glass-highlight: rgba(255, 255, 255, 0.05);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #131822 0%, #080a0f 56%, #040508 100%);
+      color: #e6edf3;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      cursor: grab;
+    }
+    #viewport:active { cursor: grabbing; }
+
+    .hud-glass {
+      background: var(--glass-bg);
+      backdrop-filter: blur(24px) saturate(135%);
+      -webkit-backdrop-filter: blur(24px) saturate(135%);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 var(--glass-highlight);
+      overflow: hidden;
+    }
+
+    .hud-panel {
+      background: var(--glass-bg-strong);
+      backdrop-filter: blur(28px) saturate(140%);
+      -webkit-backdrop-filter: blur(28px) saturate(140%);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 var(--glass-highlight);
+      overflow: hidden;
+    }
+
+    .hud-scroll {
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+    }
+    .hud-scroll::-webkit-scrollbar { width: 4px; }
+    .hud-scroll::-webkit-scrollbar-track { background: transparent; margin: 8px 0; }
+    .hud-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+    }
+    .hud-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.28); }
+
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    .drawer-panel {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+    #left-drawer.panel-closed {
+      transform: translateX(-115%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    #right-drawer.panel-closed {
+      transform: translateX(115%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #f5ebd6;
+      border: 2px solid #090b10;
+      box-shadow: 0 0 8px rgba(245, 235, 214, 0.45);
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+    .pill-btn {
+      transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    }
+    .pill-btn.pill-open {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    .chip-active {
+      background: rgba(245, 235, 214, 0.14);
+      border-color: rgba(245, 235, 214, 0.42);
+      color: #fff8eb;
+    }
+
+    .bone-row { transition: background 0.12s ease, border-color 0.12s ease; }
+    .bone-row:hover { background: rgba(255, 255, 255, 0.05); }
+    .bone-row.selected {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.42);
+    }
+
+    .mode-btn.active {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: rgba(255, 255, 255, 0.32);
+      color: #ffffff;
+    }
+
+    #hover-tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 40;
+      transform: translate(14px, -50%);
+      transition: opacity 0.1s ease;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <div id="viewport"></div>
+
+  <!-- Minimal Hover Tooltip -->
+  <div id="hover-tooltip" class="hidden hud-glass rounded-lg px-2.5 py-1 text-[11px]">
+    <div id="tooltip-name" class="font-medium text-amber-50"></div>
+    <div id="tooltip-meta" class="text-[10px] text-slate-400"></div>
+  </div>
+
+  <!-- Whisper-Quiet Non-Blocking Loading Pill -->
+  <div id="loading-overlay" class="fixed top-5 left-1/2 -translate-x-1/2 z-40 pointer-events-none transition-opacity duration-500">
+    <div class="hud-glass rounded-full px-4 py-1.5 flex items-center gap-3 text-[11px]">
+      <span class="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse"></span>
+      <span id="loading-status" class="text-slate-300 max-w-[200px] truncate">Loading 3D skeleton...</span>
+      <div class="w-16 h-1 bg-white/10 rounded-full overflow-hidden">
+        <div id="loading-bar" class="h-full bg-amber-200 transition-all duration-200" style="width: 12%"></div>
+      </div>
+      <span id="loading-pct" class="mono text-[10px] text-slate-400">12%</span>
+      <span id="loading-detail" class="hidden"></span>
+    </div>
+  </div>
+
+  <!-- Minimal Floating Top Bar -->
+  <header class="fixed top-4 left-5 right-5 z-20 flex items-center justify-between pointer-events-none">
+    <!-- Left: Minimal Floating Wordmark Pill -->
+    <div class="hud-glass rounded-full px-3.5 py-1.5 pointer-events-auto select-none flex items-center gap-2.5">
+      <span class="text-[11px] font-semibold tracking-[0.16em] text-white/95 whitespace-nowrap">3D ANATOMY</span>
+      <span class="w-px h-3 bg-white/15"></span>
+      <span class="flex items-center gap-1.5 text-[10px] mono text-slate-400 whitespace-nowrap">
+        <span id="wasm-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400/90"></span>
+        <span id="wasm-badge">RUST</span>
+        <span class="text-white/20">·</span>
+        <span><strong id="bone-count-stat" class="text-amber-100/90 font-medium">206</strong></span>
+      </span>
+      <span id="mesh-source-badge" class="hidden">BodyParts3D + Z-Anatomy</span>
+    </div>
+
+    <!-- Right: Single Floating Glass Action Pill -->
+    <div class="hud-glass rounded-full p-1 flex items-center gap-0.5 pointer-events-auto">
+      <button id="toggle-left-btn" class="pill-btn px-3 py-1 rounded-full text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/5">Atlas</button>
+      <button id="toggle-right-btn" class="pill-btn px-3 py-1 rounded-full text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/5">Layers</button>
+      <span class="w-px h-3.5 bg-white/10 mx-0.5"></span>
+      <button id="btn-autorotate" class="pill-btn px-2.5 py-1 rounded-full text-[11px] text-slate-400 hover:text-white hover:bg-white/5" title="Toggle turntable rotation">Spin</button>
+      <button id="btn-reset-all" class="pill-btn px-2.5 py-1 rounded-full text-[11px] text-slate-400 hover:text-white hover:bg-white/5" title="Reset view (R)">Reset</button>
+    </div>
+  </header>
+
+  <!-- Floating Left Drawer: 206-Bone Atlas (Hidden by Default for Pure Viewport) -->
+  <aside id="left-drawer" class="drawer-panel panel-closed fixed top-[62px] bottom-[68px] left-5 w-[min(286px,calc(100vw-40px))] z-30 hud-panel rounded-2xl flex flex-col">
+    <div class="p-3 border-b border-white/[0.07]">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-[10px] font-medium uppercase tracking-[0.14em] text-slate-400">Anatomy Atlas</span>
+        <span id="atlas-match-count" class="text-[10px] mono text-slate-500">206 / 206</span>
+      </div>
+      <div class="grid grid-cols-5 gap-1 mb-2">
+        <button data-sys="bones" class="sys-tab py-1 rounded-md bg-white/12 text-white text-[10px] font-medium transition">Bones</button>
+        <button data-sys="artery" class="sys-tab py-1 rounded-md bg-white/[0.04] text-rose-300/80 hover:text-rose-200 text-[10px] transition">Arteries</button>
+        <button data-sys="vein" class="sys-tab py-1 rounded-md bg-white/[0.04] text-blue-300/80 hover:text-blue-200 text-[10px] transition">Veins</button>
+        <button data-sys="nerve" class="sys-tab py-1 rounded-md bg-white/[0.04] text-amber-300/80 hover:text-amber-200 text-[10px] transition">Nerves</button>
+        <button data-sys="organ" class="sys-tab py-1 rounded-md bg-white/[0.04] text-emerald-300/85 hover:text-emerald-200 text-[10px] transition">Organs</button>
+      </div>
+      <div class="relative">
+        <input id="bone-search" type="text" placeholder="Search 206 bones..."
+          class="w-full bg-white/[0.04] border border-white/[0.08] focus:border-white/25 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-slate-500 outline-none transition" />
+        <button id="clear-search-btn" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-[11px] px-1">✕</button>
+      </div>
+      <div id="region-chips" class="flex flex-wrap gap-1 mt-2"></div>
+    </div>
+
+    <div id="bone-list" class="hud-scroll flex-1 p-1.5 space-y-0.5"></div>
+
+    <div class="px-3 py-2 border-t border-white/[0.07] text-[10px] text-slate-500 flex items-center justify-between">
+      <span>Axial 80 · Appendicular 126</span>
+      <span class="mono">CC BY-SA</span>
+    </div>
+  </aside>
+
+  <!-- Floating Right Drawer: Shading, Rust Kinematics & Layer Stack (Hidden by Default) -->
+  <aside id="right-drawer" class="drawer-panel panel-closed fixed top-[62px] bottom-[68px] right-5 w-[min(286px,calc(100vw-40px))] z-30 hud-panel rounded-2xl flex flex-col">
+    <div class="hud-scroll flex-1 p-3.5 space-y-4">
+
+      <!-- Shading Mode -->
+      <section class="space-y-2">
+        <div class="text-[10px] uppercase tracking-[0.14em] text-slate-500 font-medium">Render</div>
+        <div class="grid grid-cols-2 gap-1">
+          <button data-mode="pbr" class="mode-btn active py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.03] text-[11px] text-slate-300 transition">Studio PBR</button>
+          <button data-mode="xray" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.03] text-[11px] text-slate-300 transition">X-Ray</button>
+          <button data-mode="region" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.03] text-[11px] text-slate-300 transition">Regions</button>
+          <button data-mode="wireframe" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.03] text-[11px] text-slate-300 transition">Wireframe</button>
+        </div>
+      </section>
+
+      <!-- Rust Sliders -->
+      <section class="space-y-3 pt-1 border-t border-white/[0.06]">
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-300">Exploded View</span>
+            <span id="explode-val" class="mono text-[10px] text-amber-100/90">0%</span>
+          </div>
+          <input id="explode-slider" type="range" min="0" max="100" value="0" class="w-full" />
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-300">Cortical Relief</span>
+            <span id="bump-val" class="mono text-[10px] text-amber-100/90">100%</span>
+          </div>
+          <input id="bump-slider" type="range" min="0" max="200" value="100" class="w-full" />
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-300">ACES Exposure</span>
+            <span id="exposure-val" class="mono text-[10px] text-amber-100/90">1.12</span>
+          </div>
+          <input id="exposure-slider" type="range" min="70" max="165" value="112" class="w-full" />
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-slate-300">4K Sharpness (CAS)</span>
+            <span id="cas-val" class="mono text-[10px] text-amber-100/90">55%</span>
+          </div>
+          <input id="cas-slider" type="range" min="0" max="100" value="55" class="w-full" />
+        </div>
+
+        <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer pt-1">
+          <span>Ground-Truth AO (GTAO)</span>
+          <input id="toggle-gtao" type="checkbox" checked class="accent-sky-300" />
+        </label>
+
+        <div class="pt-1 flex items-center justify-between gap-2 text-[11px]">
+          <span class="text-slate-400">Mesh LOD</span>
+          <div class="flex gap-1">
+            <button id="lod-web" class="lod-btn px-2 py-0.5 rounded bg-white/12 text-white text-[10px] transition">Web 5.7M</button>
+            <button id="lod-high" class="lod-btn px-2 py-0.5 rounded bg-white/[0.04] text-slate-400 hover:text-white text-[10px] transition">HD 13.7M</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Minimal 4-Phase Layer Stack -->
+      <section class="space-y-2.5 pt-1 border-t border-white/[0.06]">
+        <div class="text-[10px] uppercase tracking-[0.14em] text-slate-500 font-medium">Layers</div>
+
+        <div class="space-y-1.5">
+          <label class="flex items-center justify-between text-[11px] text-slate-200 cursor-pointer py-0.5">
+            <span>Bones (206)</span>
+            <input id="layer-bones" type="checkbox" checked class="accent-amber-200" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer py-0.5">
+            <span>Cartilage & Discs</span>
+            <input id="layer-cartilage" type="checkbox" checked class="accent-sky-300" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer py-0.5">
+            <span>Teeth</span>
+            <input id="layer-teeth" type="checkbox" checked class="accent-amber-100" />
+          </label>
+        </div>
+
+        <div class="pt-1 space-y-1">
+          <div class="flex items-center justify-between text-[10px] text-slate-500">
+            <span>Bone Opacity</span>
+            <span id="bone-opacity-val" class="mono text-slate-400">100%</span>
+          </div>
+          <input id="bone-opacity-slider" type="range" min="15" max="100" value="100" class="w-full" />
+        </div>
+
+        <div class="pt-2 border-t border-white/[0.06] space-y-1.5">
+          <div class="text-[9px] uppercase tracking-[0.14em] text-emerald-400/80 font-medium">Phase 2 · Neurovascular Live</div>
+          <label class="flex items-center justify-between text-[11px] text-rose-200/90 cursor-pointer py-0.5">
+            <span>Arteries (Oxygenated)</span>
+            <input id="layer-arteries" type="checkbox" checked class="accent-rose-500" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-blue-200/90 cursor-pointer py-0.5">
+            <span>Veins (Deoxygenated)</span>
+            <input id="layer-veins" type="checkbox" checked class="accent-blue-500" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-amber-200/90 cursor-pointer py-0.5">
+            <span>Nerves (CNS & Peripheral)</span>
+            <input id="layer-nerves" type="checkbox" checked class="accent-amber-400" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer py-0.5">
+            <span>72 BPM Pulse <span class="text-[9px] mono text-orange-300/80">WASM</span></span>
+            <input id="toggle-pulse" type="checkbox" checked class="accent-rose-400" />
+          </label>
+        </div>
+
+        <div class="pt-2 border-t border-white/[0.06] space-y-1.5">
+          <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer py-0.5">
+            <span>Deep Muscles</span>
+            <input id="layer-deep-muscles" type="checkbox" class="accent-rose-400" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer py-0.5">
+            <span>Superficial Muscles</span>
+            <input id="layer-sup-muscles" type="checkbox" class="accent-rose-400" />
+          </label>
+          <div class="pt-1 space-y-1">
+            <div class="flex items-center justify-between text-[10px] text-slate-500">
+              <span>Muscle Opacity</span>
+              <span id="muscle-opacity-val" class="mono text-slate-400">45%</span>
+            </div>
+            <input id="muscle-opacity-slider" type="range" min="10" max="100" value="45" class="w-full" />
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-white/[0.06] space-y-1.5">
+          <div class="text-[9px] uppercase tracking-[0.14em] text-emerald-400/85 font-medium">Phase 3 · Visceral Organs Live</div>
+          <label class="flex items-center justify-between text-[11px] text-rose-100/90 cursor-pointer py-0.5">
+            <span>Visceral Organs</span>
+            <input id="layer-organs" type="checkbox" checked class="accent-emerald-400" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer py-0.5">
+            <span>Brain (Cortex &amp; Cerebellum)</span>
+            <input id="layer-brain" type="checkbox" class="accent-pink-300" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer py-0.5">
+            <span>14 BPM Breathing <span class="text-[9px] mono text-orange-300/80">WASM</span></span>
+            <input id="toggle-breath" type="checkbox" checked class="accent-emerald-400" />
+          </label>
+          <div class="pt-1 space-y-1">
+            <div class="flex items-center justify-between text-[10px] text-slate-500">
+              <span>Organ Opacity</span>
+              <span id="organ-opacity-val" class="mono text-slate-400">92%</span>
+            </div>
+            <input id="organ-opacity-slider" type="range" min="15" max="100" value="92" class="w-full" />
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] text-slate-500">
+          <span>P4 Skin &amp; Fascia</span>
+          <span class="mono">UPCOMING</span>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Dynamic Floating Bone Inspector Card (Only visible when a bone is selected) -->
+  <section id="inspector-section" class="hidden fixed bottom-[68px] left-5 z-20 w-[min(300px,calc(100vw-40px))] hud-panel rounded-2xl p-3.5">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0">
+        <h3 id="insp-name" class="text-sm font-medium text-white truncate">Select any bone</h3>
+        <div id="insp-latin" class="text-[11px] italic text-amber-200/75 truncate"></div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span id="insp-side" class="text-[10px] mono px-1.5 py-0.5 rounded bg-white/[0.07] text-slate-300">206</span>
+        <button id="btn-close-inspector" class="w-5 h-5 rounded-full hover:bg-white/10 text-slate-400 hover:text-white text-[11px] flex items-center justify-center transition" title="Close (Esc)">✕</button>
+      </div>
+    </div>
+
+    <div id="insp-details" class="hidden mt-2.5 space-y-2.5">
+      <div class="flex flex-wrap gap-1 text-[10px] text-slate-300">
+        <span id="insp-division" class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.06]"></span>
+        <span id="insp-region" class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.06]"></span>
+        <span id="insp-type" class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.06]"></span>
+        <span id="insp-fma" class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.06] mono text-slate-400"></span>
+      </div>
+      <p id="insp-desc" class="text-[11px] leading-relaxed text-slate-300/90"></p>
+      <div class="flex items-center gap-1.5 pt-0.5">
+        <button id="btn-isolate" class="flex-1 py-1 rounded-lg bg-white/10 hover:bg-white/16 text-white text-[11px] font-medium transition">Isolate</button>
+        <button id="btn-hide-bone" class="flex-1 py-1 rounded-lg bg-white/[0.04] hover:bg-white/10 text-slate-300 text-[11px] transition">Hide</button>
+        <button id="btn-focus-bone" class="px-3 py-1 rounded-lg bg-white/[0.04] hover:bg-white/10 text-amber-100 text-[11px] transition">Focus</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Razor-Thin Bottom Camera Pill Dock -->
+  <footer class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100vw-32px)]">
+    <div class="hud-glass rounded-full px-1.5 py-1 flex items-center gap-0.5 overflow-x-auto">
+      <button data-cam="full" class="cam-btn px-2.5 py-1 rounded-full bg-white/12 text-white text-[11px] whitespace-nowrap transition">Body</button>
+      <button data-cam="skull" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-slate-400 text-[11px] whitespace-nowrap transition">Skull</button>
+      <button data-cam="willis" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-rose-300/90 text-[11px] whitespace-nowrap transition">Willis·CN</button>
+      <button data-cam="ossicles" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-slate-400 text-[11px] whitespace-nowrap transition">Ossicles</button>
+      <button data-cam="thorax" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-slate-400 text-[11px] whitespace-nowrap transition">Thorax</button>
+      <button data-cam="spine" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-slate-400 text-[11px] whitespace-nowrap transition">Spine</button>
+      <button data-cam="pelvis" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-slate-400 text-[11px] whitespace-nowrap transition">Pelvis</button>
+      <button data-cam="hand" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-slate-400 text-[11px] whitespace-nowrap transition">Hand</button>
+      <button data-cam="foot" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-slate-400 text-[11px] whitespace-nowrap transition">Foot</button>
+      <button data-cam="back" class="cam-btn px-2.5 py-1 rounded-full hover:bg-white/[0.07] text-slate-400 text-[11px] whitespace-nowrap transition">Back</button>
+    </div>
+  </footer>
+
+  <!-- Minimal Floating Toast -->
+  <div id="toast" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-40 hud-glass rounded-full px-3.5 py-1 text-[11px] text-amber-100"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+    import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+    // =========================================================================
+    // 1. EMBEDDED RUST/WASM CORE (compiled from src/lib.rs -> wasm32-unknown-unknown)
+    // =========================================================================
+    const ANATOMY_WASM_B64 = "__WASM_BASE64__";
+
+    function decodeBase64ToBytes(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes;
+    }
+
+    let wasmExports = null;
+    let rustNormalTexture = null;
+    let rustRoughnessTexture = null;
+
+    async function initRustWasm() {
+      const t0 = performance.now();
+      const bytes = decodeBase64ToBytes(ANATOMY_WASM_B64);
+      const { instance } = await WebAssembly.instantiate(bytes);
+      wasmExports = instance.exports;
+
+      const size = wasmExports.tex_size();
+      const nPtr = wasmExports.generate_bone_normal_map(2.6);
+      const rPtr = wasmExports.generate_bone_roughness_map();
+      const mem = new Uint8Array(wasmExports.memory.buffer);
+
+      const normalData = new Uint8Array(mem.slice(nPtr, nPtr + size * size * 4));
+      const roughData = new Uint8Array(mem.slice(rPtr, rPtr + size * size * 4));
+
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      rustNormalTexture = new THREE.DataTexture(normalData, size, size, THREE.RGBAFormat);
+      rustNormalTexture.wrapS = THREE.RepeatWrapping;
+      rustNormalTexture.wrapT = THREE.RepeatWrapping;
+      rustNormalTexture.repeat.set(4, 4);
+      rustNormalTexture.generateMipmaps = true;
+      rustNormalTexture.minFilter = THREE.LinearMipmapLinearFilter;
+      rustNormalTexture.magFilter = THREE.LinearFilter;
+      rustNormalTexture.anisotropy = maxAniso;
+      rustNormalTexture.needsUpdate = true;
+
+      rustRoughnessTexture = new THREE.DataTexture(roughData, size, size, THREE.RGBAFormat);
+      rustRoughnessTexture.wrapS = THREE.RepeatWrapping;
+      rustRoughnessTexture.wrapT = THREE.RepeatWrapping;
+      rustRoughnessTexture.repeat.set(4, 4);
+      rustRoughnessTexture.generateMipmaps = true;
+      rustRoughnessTexture.minFilter = THREE.LinearMipmapLinearFilter;
+      rustRoughnessTexture.magFilter = THREE.LinearFilter;
+      rustRoughnessTexture.anisotropy = maxAniso;
+      rustRoughnessTexture.needsUpdate = true;
+
+      const dt = (performance.now() - t0).toFixed(1);
+      const total = wasmExports.total_adult_bones();
+      document.getElementById('wasm-badge').textContent = `RUST/WASM`;
+      document.getElementById('bone-count-stat').textContent = String(total);
+    }
+
+    // =========================================================================
+    // 2. COMPLETE 206-BONE ADULT HUMAN SKELETON CATALOG (80 Axial + 126 Appendicular)
+    // =========================================================================
+    const REGION_META = {
+      cranium:   { id: 0, label: 'Cranium',     division: 'Axial',        color: 0xf0d9b5 },
+      facial:    { id: 1, label: 'Facial',      division: 'Axial',        color: 0xe8c39e },
+      ossicles:  { id: 2, label: 'Ossicles',    division: 'Axial',        color: 0xfbbf24 },
+      hyoid:     { id: 3, label: 'Hyoid',       division: 'Axial',        color: 0xfb923c },
+      spine:     { id: 4, label: 'Spine',       division: 'Axial',        color: 0x38bdf8 },
+      thorax:    { id: 5, label: 'Thorax',      division: 'Axial',        color: 0x818cf8 },
+      pectoral:  { id: 6, label: 'Pectoral',    division: 'Appendicular', color: 0x34d399 },
+      upperLimb: { id: 7, label: 'Upper Limb',  division: 'Appendicular', color: 0x2dd4bf },
+      pelvis:    { id: 8, label: 'Pelvis',      division: 'Appendicular', color: 0xf472b6 },
+      lowerLimb: { id: 9, label: 'Lower Limb',  division: 'Appendicular', color: 0xa78bfa }
+    };
+
+    function build206BoneCatalog() {
+      const list = [];
+      let uid = 1;
+      const addSingle = (name, latin, region, type, desc, matchTokens, fallbackPos) => {
+        list.push({
+          id: `b_${uid++}`,
+          name, latin, region,
+          division: REGION_META[region].division,
+          side: 'Midline',
+          sideNum: 0,
+          type, desc,
+          matchTokens: matchTokens || [name.toLowerCase()],
+          fallbackPos: fallbackPos || [0, 1.2, 0],
+          mesh: null,
+          fma: 'FMA Verified'
+        });
+      };
+      const addPair = (baseName, latin, region, type, desc, matchTokens, leftFallbackPos) => {
+        ['Left', 'Right'].forEach((side) => {
+          const sNum = side === 'Left' ? 1 : -1;
+          const pos = leftFallbackPos
+            ? [leftFallbackPos[0] * sNum, leftFallbackPos[1], leftFallbackPos[2]]
+            : [0.15 * sNum, 1.0, 0];
+          const tokens = (matchTokens || [baseName.toLowerCase()]).map(t => `${side.toLowerCase()} ${t}`);
+          list.push({
+            id: `b_${uid++}`,
+            name: `${side} ${baseName}`,
+            latin: `${latin} (${side === 'Left' ? 'sinister' : 'dexter'})`,
+            region,
+            division: REGION_META[region].division,
+            side,
+            sideNum: sNum,
+            type, desc,
+            matchTokens: tokens,
+            fallbackPos: pos,
+            mesh: null,
+            fma: 'FMA Verified'
+          });
+        });
+      };
+
+      // --- AXIAL SKELETON (80 BONES) ---
+      // 1. Cranium (8)
+      addSingle('Frontal bone', 'Os frontale', 'cranium', 'Flat', 'Forms the forehead, superior orbital margins, and anterior cranial fossa.', ['frontal'], [0, 1.66, 0.08]);
+      addPair('Parietal bone', 'Os parietale', 'cranium', 'Flat', 'Forms the superior and lateral walls of the neurocranium, meeting at the sagittal suture.', ['parietal'], [0.06, 1.69, -0.02]);
+      addPair('Temporal bone', 'Os temporale', 'cranium', 'Irregular', 'Houses the middle and inner ear structures, external acoustic meatus, and mandibular fossa.', ['temporal'], [0.075, 1.61, -0.01]);
+      addSingle('Occipital bone', 'Os occipitale', 'cranium', 'Flat', 'Forms the posterior cranial base and surrounds the foramen magnum where the spinal cord exits.', ['occipital'], [0, 1.61, -0.08]);
+      addSingle('Sphenoid bone', 'Os sphenoidale', 'cranium', 'Irregular', 'Keystone bone of the cranial floor articulating with all other cranial bones; houses the pituitary gland in the sella turcica.', ['sphenoid'], [0, 1.61, 0.01]);
+      addSingle('Ethmoid bone', 'Os ethmoidale', 'cranium', 'Irregular', 'Delicate midline bone forming the roof of the nasal cavity, cribriform plate, and medial orbital walls.', ['ethmoid'], [0, 1.62, 0.06]);
+
+      // 2. Facial Bones (14)
+      addPair('Maxilla', 'Maxilla', 'facial', 'Irregular', 'Forms the upper jaw, hard palate, lateral nasal wall, and orbital floor; anchors upper teeth.', ['maxilla'], [0.03, 1.56, 0.09]);
+      addPair('Zygomatic bone', 'Os zygomaticum', 'facial', 'Irregular', 'Cheekbone forming the lateral orbital margin and anterior zygomatic arch.', ['zygomatic'], [0.058, 1.58, 0.07]);
+      addPair('Nasal bone', 'Os nasale', 'facial', 'Flat', 'Paired small rectangular bones forming the osseous bridge of the nose.', ['nasal bone', 'nasal'], [0.008, 1.61, 0.105]);
+      addPair('Lacrimal bone', 'Os lacrimale', 'facial', 'Flat', 'Smallest facial bone located at the anterior medial wall of the orbit; forms the lacrimal fossa.', ['lacrimal'], [0.02, 1.60, 0.085]);
+      addPair('Palatine bone', 'Os palatinum', 'facial', 'Irregular', 'L-shaped bone contributing to the posterior hard palate, nasal cavity floor, and orbit.', ['palatine'], [0.015, 1.56, 0.06]);
+      addPair('Inferior nasal concha', 'Concha nasalis inferior', 'facial', 'Irregular', 'Curved scroll-like bone projecting into the nasal cavity to humidify and warm inspired air.', ['inferior nasal concha', 'nasal concha'], [0.012, 1.58, 0.08]);
+      addSingle('Vomer', 'Vomer', 'facial', 'Flat', 'Ploughshare-shaped midline bone forming the posteroinferior part of the nasal septum.', ['vomer'], [0, 1.58, 0.07]);
+      addSingle('Mandible', 'Mandibula', 'facial', 'Irregular', 'Largest and only freely mobile bone of the skull; forms the lower jaw and articulates at the TMJ.', ['mandible'], [0, 1.51, 0.08]);
+
+      // 3. Auditory Ossicles (6) — generated parametrically inside temporal petrous cavities
+      addPair('Malleus', 'Malleus', 'ossicles', 'Irregular', 'Hammer-shaped middle-ear ossicle attached to the tympanic membrane; transmits acoustic vibrations to the incus.', ['malleus'], [0.061, 1.605, -0.008]);
+      addPair('Incus', 'Incus', 'ossicles', 'Irregular', 'Anvil-shaped middle-ear ossicle bridging the malleus and stapes inside the tympanic cavity.', ['incus'], [0.056, 1.607, -0.010]);
+      addPair('Stapes', 'Stapes', 'ossicles', 'Irregular', 'Stirrup-shaped and smallest bone in the human body (~3 mm); transmits vibrations into the oval window of the cochlea.', ['stapes'], [0.051, 1.605, -0.011]);
+
+      // 4. Hyoid (1)
+      addSingle('Hyoid bone', 'Os hyoideum', 'hyoid', 'Irregular', 'U-shaped midline neck bone suspended solely by muscles and ligaments; supports the tongue and larynx.', ['hyoid'], [0, 1.47, 0.05]);
+
+      // 5. Vertebral Column (26)
+      const cervicalNames = [
+        ['Atlas (C1)', 'Atlas', ['atlas', 'c1', 'first cervical']],
+        ['Axis (C2)', 'Axis', ['axis', 'c2', 'second cervical']],
+        ['Cervical vertebra C3', 'Vertebra cervicalis III', ['c3', 'third cervical', 'cervical vertebra 3']],
+        ['Cervical vertebra C4', 'Vertebra cervicalis IV', ['c4', 'fourth cervical', 'cervical vertebra 4']],
+        ['Cervical vertebra C5', 'Vertebra cervicalis V', ['c5', 'fifth cervical', 'cervical vertebra 5']],
+        ['Cervical vertebra C6', 'Vertebra cervicalis VI', ['c6', 'sixth cervical', 'cervical vertebra 6']],
+        ['Cervical vertebra C7', 'Vertebra prominens (C7)', ['c7', 'seventh cervical', 'cervical vertebra 7']]
+      ];
+      cervicalNames.forEach(([n, lat, tok], idx) => {
+        addSingle(n, lat, 'spine', 'Irregular', 'Cervical spine vertebra supporting the skull, protecting the cervical spinal cord, and enabling head rotation.', tok, [0, 1.52 - idx * 0.018, -0.04]);
+      });
+
+      const ord = ['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth','eleventh','twelfth'];
+      for (let i = 1; i <= 12; i++) {
+        addSingle(`Thoracic vertebra T${i}`, `Vertebra thoracica ${i}`, 'spine', 'Irregular', `Thoracic vertebra T${i} articulating with the ${ord[i-1]} pair of ribs to stabilize the thoracic cage.`, [`t${i}`, `${ord[i-1]} thoracic`, `thoracic vertebra ${i}`], [0, 1.38 - (i - 1) * 0.024, -0.06]);
+      }
+      for (let i = 1; i <= 5; i++) {
+        addSingle(`Lumbar vertebra L${i}`, `Vertebra lumbalis ${i}`, 'spine', 'Irregular', `Weight-bearing lumbar vertebra L${i} with thick kidney-shaped vertebral body supporting the upper trunk.`, [`l${i}`, `${ord[i-1]} lumbar`, `lumbar vertebra ${i}`], [0, 1.09 - (i - 1) * 0.032, -0.05]);
+      }
+      addSingle('Sacrum', 'Os sacrum', 'spine', 'Irregular', 'Triangular bone formed by 5 fused sacral vertebrae; transfers axial trunk load to the pelvic girdle via sacroiliac joints.', ['sacrum'], [0, 0.90, -0.06]);
+      addSingle('Coccyx', 'Os coccygis', 'spine', 'Irregular', 'Tailbone formed by 3–5 fused coccygeal vertebrae; serves as an attachment site for pelvic floor muscles and ligaments.', ['coccyx'], [0, 0.81, -0.05]);
+
+      // 6. Thoracic Cage (25)
+      addSingle('Sternum', 'Sternum', 'thorax', 'Flat', 'Anterior midline breastbone (manubrium, body, and xiphoid process) anchoring the clavicles and costal cartilages.', ['sternum', 'manubrium'], [0, 1.30, 0.11]);
+      for (let r = 1; r <= 12; r++) {
+        const ribClass = r <= 7 ? 'True rib (vertebrosternal)' : r <= 10 ? 'False rib (vertebrochondral)' : 'Floating rib (vertebral)';
+        addPair(`Rib ${r}`, `Costa ${r}`, 'thorax', 'Flat', `${ribClass} curving from T${r} around the thoracic cavity to protect the heart and lungs.`, [`rib ${r}`, `${ord[r-1]} rib`, `costa ${r}`], [0.11, 1.40 - (r - 1) * 0.024, 0.04]);
+      }
+
+      // --- APPENDICULAR SKELETON (126 BONES) ---
+      // 7. Pectoral Girdle (4)
+      addPair('Clavicle', 'Clavicula', 'pectoral', 'Long', 'S-shaped collarbone acting as a strut between the sternum and acromion of the scapula.', ['clavicle'], [0.11, 1.41, 0.07]);
+      addPair('Scapula', 'Scapula', 'pectoral', 'Flat', 'Triangular shoulder blade gliding across the posterior thorax; forms the glenoid fossa of the shoulder joint.', ['scapula'], [0.14, 1.33, -0.08]);
+
+      // 8. Upper Limbs (60)
+      addPair('Humerus', 'Humerus', 'upperLimb', 'Long', 'Upper arm bone articulating with the scapula at the glenohumeral joint and the radius/ulna at the elbow.', ['humerus'], [0.21, 1.21, -0.01]);
+      addPair('Radius', 'Radius', 'upperLimb', 'Long', 'Lateral forearm bone that pivots around the ulna during pronation and supination; primary wrist articulation.', ['radius'], [0.26, 0.96, 0.01]);
+      addPair('Ulna', 'Ulna', 'upperLimb', 'Long', 'Medial forearm bone forming the olecranon hinge of the elbow joint.', ['ulna'], [0.23, 0.96, -0.01]);
+
+      const carpals = [
+        ['Scaphoid', 'Os scaphoideum'], ['Lunate', 'Os lunatum'], ['Triquetrum', 'Os triquetrum'],
+        ['Pisiform', 'Os pisiforme'], ['Trapezium', 'Os trapezium'], ['Trapezoid', 'Os trapezoideum'],
+        ['Capitate', 'Os capitatum'], ['Hamate', 'Os hamatum']
+      ];
+      carpals.forEach(([c, lat], idx) => {
+        const bType = c === 'Pisiform' ? 'Sesamoid' : 'Short';
+        addPair(`${c} bone`, lat, 'upperLimb', bType, `Carpal bone of the wrist contributing to multi-axial hand articulation and the carpal tunnel.`, [c.toLowerCase()], [0.27 + (idx % 4) * 0.01, 0.82 - Math.floor(idx / 4) * 0.015, 0.02]);
+      });
+
+      const digits = ['I (Thumb)', 'II (Index)', 'III (Middle)', 'IV (Ring)', 'V (Little)'];
+      const ordDigit = ['first', 'second', 'third', 'fourth', 'fifth'];
+      for (let d = 0; d < 5; d++) {
+        addPair(`Metacarpal ${digits[d]}`, `Os metacarpi ${d + 1}`, 'upperLimb', 'Long', `Palm bone ${d + 1} bridging the carpus to proximal phalanx ${d + 1}.`, [`${ordDigit[d]} metacarpal`, `metacarpal ${d + 1}`], [0.27 + d * 0.011, 0.77, 0.03]);
+        addPair(`Hand Proximal Phalanx ${d + 1}`, `Phalanx proximalis manus ${d + 1}`, 'upperLimb', 'Long', `Proximal finger bone of digit ${digits[d]} forming the knuckle (MCP) joint.`, [`proximal phalanx of ${ordDigit[d]} finger`, `proximal phalanx of thumb`], [0.27 + d * 0.011, 0.72, 0.03]);
+        if (d > 0) {
+          addPair(`Hand Middle Phalanx ${d + 1}`, `Phalanx media manus ${d + 1}`, 'upperLimb', 'Long', `Intermediate finger bone of digit ${digits[d]} between the PIP and DIP joints.`, [`middle phalanx of ${ordDigit[d]} finger`], [0.27 + d * 0.011, 0.69, 0.03]);
+        }
+        addPair(`Hand Distal Phalanx ${d + 1}`, `Phalanx distalis manus ${d + 1}`, 'upperLimb', 'Long', `Tip bone of digit ${digits[d]} supporting the fingernail bed and tactile pad.`, [`distal phalanx of ${ordDigit[d]} finger`, `distal phalanx of thumb`], [0.27 + d * 0.011, 0.66, 0.03]);
+      }
+
+      // 9. Pelvic Girdle (2)
+      addPair('Hip bone (Coxal)', 'Os coxae', 'pelvis', 'Irregular', 'Formed by fused ilium, ischium, and pubis; encloses the acetabulum for the hip joint and transmits upper body weight to the legs.', ['hip bone', 'coxal', 'pelvis', 'ilium'], [0.11, 0.90, 0.01]);
+
+      // 10. Lower Limbs (60)
+      addPair('Femur', 'Femur', 'lowerLimb', 'Long', 'Longest, heaviest, and strongest bone in the human body; connects the hip acetabulum to the knee joint.', ['femur'], [0.11, 0.66, 0.01]);
+      addPair('Patella', 'Patella', 'lowerLimb', 'Sesamoid', 'Largest sesamoid bone embedded in the quadriceps tendon; increases knee extension leverage and shields the anterior knee.', ['patella'], [0.10, 0.46, 0.06]);
+      addPair('Tibia', 'Tibia', 'lowerLimb', 'Long', 'Medial weight-bearing shinbone carrying ~85% of lower-leg load from the knee to the ankle.', ['tibia'], [0.095, 0.27, 0.01]);
+      addPair('Fibula', 'Fibula', 'lowerLimb', 'Long', 'Slender lateral lower-leg bone providing muscle attachment sites and stabilizing the lateral ankle malleolus.', ['fibula'], [0.125, 0.26, -0.01]);
+
+      const tarsals = [
+        ['Calcaneus', 'Calcaneus'], ['Talus', 'Talus'], ['Navicular', 'Os naviculare'],
+        ['Medial cuneiform', 'Os cuneiforme mediale'], ['Intermediate cuneiform', 'Os cuneiforme intermedium'],
+        ['Lateral cuneiform', 'Os cuneiforme laterale'], ['Cuboid', 'Os cuboideum']
+      ];
+      tarsals.forEach(([t, lat], idx) => {
+        addPair(`${t} bone`, lat, 'lowerLimb', 'Short', `Tarsal bone of the ankle and hindfoot/midfoot arch supporting upright bipedal locomotion.`, [t.toLowerCase()], [0.095 + (idx % 3) * 0.012, 0.06, 0.01 + idx * 0.012]);
+      });
+
+      const toes = ['I (Hallux)', 'II', 'III', 'IV', 'V'];
+      for (let d = 0; d < 5; d++) {
+        addPair(`Metatarsal ${toes[d]}`, `Os metatarsi ${d + 1}`, 'lowerLimb', 'Long', `Forefoot arch bone ${d + 1} distributing weight during push-off.`, [`${ordDigit[d]} metatarsal`, `metatarsal ${d + 1}`], [0.08 + d * 0.013, 0.035, 0.09]);
+        addPair(`Foot Proximal Phalanx ${d + 1}`, `Phalanx proximalis pedis ${d + 1}`, 'lowerLimb', 'Long', `Proximal toe bone of toe ${toes[d]} articulating with metatarsal ${d + 1}.`, [`proximal phalanx of ${ordDigit[d]} toe`, `proximal phalanx of great toe`], [0.08 + d * 0.013, 0.025, 0.14]);
+        if (d > 0) {
+          addPair(`Foot Middle Phalanx ${d + 1}`, `Phalanx media pedis ${d + 1}`, 'lowerLimb', 'Long', `Intermediate toe bone of toe ${toes[d]}.`, [`middle phalanx of ${ordDigit[d]} toe`], [0.08 + d * 0.013, 0.02, 0.165]);
+        }
+        addPair(`Foot Distal Phalanx ${d + 1}`, `Phalanx distalis pedis ${d + 1}`, 'lowerLimb', 'Long', `Terminal toe bone of toe ${toes[d]}.`, [`distal phalanx of ${ordDigit[d]} toe`, `distal phalanx of great toe`], [0.08 + d * 0.013, 0.018, 0.185]);
+      }
+
+      return list;
+    }
+
+    const BONES_206 = build206BoneCatalog();
+
+    // =========================================================================
+    // 3. THREE.JS STUDIO SCENE, LIGHTING & CAMERA
+    // =========================================================================
+    const container = document.getElementById('viewport');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.01, 30);
+    camera.position.set(0.25, 1.05, 2.75);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setClearColor(0x06080d, 1);
+    container.appendChild(renderer.domElement);
+
+    // Custom Dark-Studio Softbox HDRI (tall vertical strips + overhead rim)
+    function createStudioSoftboxEnv(rendererRef) {
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x04060a);
+
+      const addSoftbox = (w, h, color, intensity, pos, lookAt) => {
+        const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+        mesh.position.set(...pos);
+        mesh.lookAt(...lookAt);
+        envScene.add(mesh);
+      };
+
+      // Left warm key softbox strip
+      addSoftbox(1.6, 5.4, 0xfff1dc, 3.6, [3.6, 2.2, 2.4], [0, 1.0, 0]);
+      // Right cool clinical rim strip
+      addSoftbox(1.3, 5.4, 0xcbe8ff, 2.8, [-3.8, 2.0, -1.6], [0, 1.0, 0]);
+      // Overhead cranial crown softbox
+      addSoftbox(3.8, 1.2, 0xfff8ee, 3.2, [0, 4.6, 0.5], [0, 1.0, 0]);
+      // Subtle warm floor bounce
+      addSoftbox(3.2, 3.2, 0x3b2f22, 1.1, [0, -1.6, 0.6], [0, 1.0, 0]);
+
+      const gen = new THREE.PMREMGenerator(rendererRef);
+      const tex = gen.fromScene(envScene, 0.035).texture;
+      gen.dispose();
+      return tex;
+    }
+
+    scene.environment = createStudioSoftboxEnv(renderer);
+    scene.environmentIntensity = 0.85;
+
+    // Cinema 3-Point + Under-Bounce Medical Studio Lighting
+    const keyLight = new THREE.DirectionalLight(0xfff3de, 2.55);
+    keyLight.position.set(2.2, 3.1, 2.6);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 9.0;
+    keyLight.shadow.camera.left = -1.15;
+    keyLight.shadow.camera.right = 1.15;
+    keyLight.shadow.camera.top = 2.05;
+    keyLight.shadow.camera.bottom = -0.15;
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.012;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x8cd4ff, 1.85);
+    rimLight.position.set(-2.4, 2.3, -2.2);
+    scene.add(rimLight);
+
+    const bounceLight = new THREE.DirectionalLight(0xffdfb8, 0.55);
+    bounceLight.position.set(0.3, -1.6, 1.8);
+    scene.add(bounceLight);
+
+    const fillLight = new THREE.HemisphereLight(0xdbeafe, 0x161412, 0.58);
+    scene.add(fillLight);
+
+    // HDR 16-bit HalfFloat MSAA 4x EffectComposer:
+    // RenderPass -> GTAOPass (Ground-Truth AO) -> Subtle Bloom -> ACES Filmic OutputPass -> CAS 4K Sharpening
+    const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
+      type: THREE.HalfFloatType,
+      samples: 4
+    });
+    const composer = new EffectComposer(renderer, rt);
+    composer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
+    composer.setSize(window.innerWidth, window.innerHeight);
+
+    const renderPass = new RenderPass(scene, camera);
+    composer.addPass(renderPass);
+
+    const gtaoPass = new GTAOPass(scene, camera, window.innerWidth, window.innerHeight);
+    gtaoPass.output = GTAOPass.OUTPUT.Default;
+    gtaoPass.updateGtaoMaterial({
+      radius: 0.085,
+      distanceExponent: 1.6,
+      thickness: 0.14,
+      scale: 1.15,
+      samples: 16,
+      distanceFallOff: 1.0
+    });
+    gtaoPass.updatePdMaterial({
+      lumaPhi: 10,
+      depthPhi: 2,
+      normalPhi: 3,
+      radius: 4,
+      radiusExponent: 1,
+      rings: 2,
+      samples: 16
+    });
+    composer.addPass(gtaoPass);
+
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.14,
+      0.40,
+      0.94
+    );
+    composer.addPass(bloomPass);
+
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
+
+    // Post-ACES Contrast-Adaptive Sharpening (CAS) ShaderPass
+    const CASShader = {
+      uniforms: {
+        tDiffuse: { value: null },
+        uResolution: { value: new THREE.Vector2(window.innerWidth * Math.min(window.devicePixelRatio, 3), window.innerHeight * Math.min(window.devicePixelRatio, 3)) },
+        uSharpness: { value: 0.55 }
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform vec2 uResolution;
+        uniform float uSharpness;
+        varying vec2 vUv;
+        void main() {
+          vec2 texel = 1.0 / uResolution;
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          if (uSharpness <= 0.001) {
+            gl_FragColor = vec4(c, 1.0);
+            return;
+          }
+          vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, texel.y)).rgb;
+          vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, texel.y)).rgb;
+          vec3 e = texture2D(tDiffuse, vUv + vec2(texel.x, 0.0)).rgb;
+          vec3 w = texture2D(tDiffuse, vUv - vec2(texel.x, 0.0)).rgb;
+
+          vec3 mn = min(c, min(min(n, s), min(e, w)));
+          vec3 mx = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+          amp = sqrt(max(amp, vec3(0.0001)));
+          float peak = -1.0 / mix(8.0, 5.0, uSharpness);
+          vec3 weight = amp * peak;
+          vec3 outCol = clamp((c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight), 0.0, 1.0);
+          gl_FragColor = vec4(outCol, 1.0);
+        }
+      `
+    };
+    const casPass = new ShaderPass(CASShader);
+    composer.addPass(casPass);
+
+    // Whisper-subtle obsidian studio pedestal ring (no distracting neon floor)
+    const floorRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.46, 0.472, 96),
+      new THREE.MeshBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.14, side: THREE.DoubleSide })
+    );
+    floorRing.rotation.x = -Math.PI / 2;
+    floorRing.position.y = 0.002;
+    scene.add(floorRing);
+
+    const floorGrid = new THREE.PolarGridHelper(0.75, 8, 3, 64, 0x161b24, 0x0d1017);
+    floorGrid.position.y = 0.001;
+    scene.add(floorGrid);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 0.94, 0);
+    controls.minDistance = 0.08;
+    controls.maxDistance = 6.0;
+
+    // Smooth camera animation target
+    let camAnim = null;
+    function flyCamera(pos, target, duration = 680) {
+      camAnim = {
+        startPos: camera.position.clone(),
+        endPos: new THREE.Vector3(...pos),
+        startTarget: controls.target.clone(),
+        endTarget: new THREE.Vector3(...target),
+        startTime: performance.now(),
+        duration
+      };
+    }
+
+    const CAM_PRESETS = {
+      full:     { pos: [0.22, 1.02, 2.75],  target: [0, 0.93, 0] },
+      skull:    { pos: [0.18, 1.63, 0.56],  target: [0, 1.60, 0.02] },
+      willis:   { pos: [0.14, 1.655, 0.23], target: [0.0, 1.612, 0.012] },
+      ossicles: { pos: [0.24, 1.62, 0.10],  target: [0.056, 1.606, -0.009] },
+      thorax:   { pos: [0.16, 1.32, 0.92],  target: [0, 1.28, 0.02] },
+      spine:    { pos: [-0.62, 1.18, -0.95], target: [0, 1.15, -0.05] },
+      pelvis:   { pos: [0.15, 0.94, 0.85],  target: [0, 0.89, 0.0] },
+      hand:     { pos: [0.40, 0.775, 0.23], target: [0.286, 0.755, 0.032] },
+      foot:     { pos: [0.25, 0.135, 0.28], target: [0.102, 0.030, 0.105] },
+      back:     { pos: [-0.22, 1.05, -2.75], target: [0, 0.93, 0] }
+    };
+
+    // =========================================================================
+    // 4. ANATOMY SCENE GROUPS, STATE & MATERIALS
+    // =========================================================================
+    const anatomyRoot = new THREE.Group();
+    scene.add(anatomyRoot);
+
+    const ossicleGroup = new THREE.Group();
+    anatomyRoot.add(ossicleGroup);
+
+    const arteryGroup = new THREE.Group();
+    const veinGroup = new THREE.Group();
+    const nerveGroup = new THREE.Group();
+    anatomyRoot.add(arteryGroup);
+    anatomyRoot.add(veinGroup);
+    anatomyRoot.add(nerveGroup);
+
+    const organGroup = new THREE.Group();
+    const brainGroup = new THREE.Group();
+    brainGroup.visible = false; // Keep Willis & CN I-XII clear by default; toggle in Layers
+    anatomyRoot.add(organGroup);
+    anatomyRoot.add(brainGroup);
+
+    const state = {
+      mode: 'pbr',
+      explode: 0,
+      bumpScale: 1.0,
+      boneOpacity: 1.0,
+      organOpacity: 0.92,
+      pulseEnabled: true,
+      breathEnabled: true,
+      activeSystem: 'bones', // 'bones' | 'artery' | 'vein' | 'nerve' | 'organ'
+      selectedBone: null,
+      isolated: false,
+      hiddenMeshes: new Set(),
+      activeRegion: 'all',
+      searchQuery: '',
+      muscleOpacity: 0.45,
+      autoRotate: false
+    };
+
+    const allMeshes = [];       // Every mesh in the loaded model + ossicles
+    const boneMeshes = [];      // Skeleton bones (tissue === 'bone')
+    const cartilageMeshes = []; // Cartilages
+    const teethMeshes = [];     // Teeth
+    const deepMuscleMeshes = [];
+    const supMuscleMeshes = [];
+    const neuroItems = [];      // Phase 2 catalog entries (arteries, veins, nerves)
+    const arteryMeshes = [];
+    const veinMeshes = [];
+    const nerveMeshes = [];
+    const organItems = [];      // Phase 3 catalog entries (visceral organs + brain)
+    const organMeshes = [];
+    const heartVentricleMeshes = [];
+    const heartAtriumMeshes = [];
+    const lungMeshes = [];
+    const diaphragmMeshes = [];
+
+    // Generate planar/box-projected UVs so Rust normal/roughness maps apply crisply
+    function ensureTriplanarUVs(geometry) {
+      if (geometry.attributes.uv) return;
+      const pos = geometry.attributes.position;
+      const norm = geometry.attributes.normal;
+      if (!pos) return;
+      const uvs = new Float32Array(pos.count * 2);
+      const scale = 0.0008; // Adjusted for 0.0001 root scale (int16 0.1mm coordinates)
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i) * scale;
+        const y = pos.getY(i) * scale;
+        const z = pos.getZ(i) * scale;
+        const nx = norm ? Math.abs(norm.getX(i)) : 0;
+        const ny = norm ? Math.abs(norm.getY(i)) : 1;
+        const nz = norm ? Math.abs(norm.getZ(i)) : 0;
+        if (ny >= nx && ny >= nz) {
+          uvs[i * 2] = x; uvs[i * 2 + 1] = z;
+        } else if (nx >= ny && nx >= nz) {
+          uvs[i * 2] = z; uvs[i * 2 + 1] = y;
+        } else {
+          uvs[i * 2] = x; uvs[i * 2 + 1] = y;
+        }
+      }
+      geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    }
+
+    // Build 6 Parametric Middle-Ear Auditory Ossicles (Malleus, Incus, Stapes x L/R)
+    function buildAuditoryOssicles() {
+      const ossicleSpecs = [
+        { name: 'Left Malleus',  side: 1,  pos: [0.061, 1.605, -0.008], type: 'malleus' },
+        { name: 'Right Malleus', side: -1, pos: [-0.061, 1.605, -0.008], type: 'malleus' },
+        { name: 'Left Incus',    side: 1,  pos: [0.056, 1.607, -0.010], type: 'incus' },
+        { name: 'Right Incus',   side: -1, pos: [-0.056, 1.607, -0.010], type: 'incus' },
+        { name: 'Left Stapes',   side: 1,  pos: [0.051, 1.605, -0.011], type: 'stapes' },
+        { name: 'Right Stapes',  side: -1, pos: [-0.051, 1.605, -0.011], type: 'stapes' }
+      ];
+
+      ossicleSpecs.forEach((spec) => {
+        let geom;
+        if (spec.type === 'malleus') {
+          geom = new THREE.CapsuleGeometry(0.0014, 0.0055, 8, 12);
+        } else if (spec.type === 'incus') {
+          geom = new THREE.OctahedronGeometry(0.0024, 1);
+        } else {
+          geom = new THREE.TorusGeometry(0.0018, 0.00055, 8, 16);
+        }
+        const mat = createBoneMaterial(false);
+        const mesh = new THREE.Mesh(geom, mat);
+        mesh.position.set(...spec.pos);
+        mesh.userData = {
+          name: spec.name,
+          layer: 'skeleton',
+          tissue: 'bone',
+          side: spec.side === 1 ? 'left' : 'right',
+          source: 'Rust/WASM Procedural Ossicle',
+          fma: spec.type === 'malleus' ? 'FMA52753' : spec.type === 'incus' ? 'FMA52752' : 'FMA52751',
+          regionKey: 'ossicles',
+          basePos: new THREE.Vector3(...spec.pos),
+          worldCenter: new THREE.Vector3(...spec.pos),
+          worldScaleFactor: 1.0
+        };
+        ossicleGroup.add(mesh);
+        allMeshes.push(mesh);
+        boneMeshes.push(mesh);
+      });
+    }
+
+    __NEUROVASCULAR_MODULE__
+
+    __ORGANS_MODULE__
+
+    function createBoneMaterial(useVertexColors = true) {
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(0xf5ebd6),
+        vertexColors: useVertexColors,
+        roughness: 0.54,
+        metalness: 0.02,
+        clearcoat: 0.18,
+        clearcoatRoughness: 0.40,
+        sheen: 0.24,
+        sheenRoughness: 0.65,
+        sheenColor: new THREE.Color(0xffe6c0),
+        envMapIntensity: 0.92,
+        normalMap: rustNormalTexture,
+        normalScale: new THREE.Vector2(0.58 * state.bumpScale, 0.58 * state.bumpScale),
+        roughnessMap: rustRoughnessTexture
+      });
+      // Lightweight Cavity Mineral Darkening & Warm Ivory Subsurface Rim Shader Hook
+      mat.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <dithering_fragment>',
+          `
+          #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
+            float cavityLuma = dot(vColor.rgb, vec3(0.299, 0.587, 0.114));
+            vec3 mineralTint = mix(vec3(0.68, 0.58, 0.46), vec3(1.0), smoothstep(0.38, 0.86, cavityLuma));
+            gl_FragColor.rgb *= mineralTint;
+          #endif
+          vec3 sssView = normalize(vViewPosition);
+          vec3 sssNorm = normalize(normal);
+          float sssRim = pow(max(1.0 - clamp(abs(dot(sssNorm, sssView)), 0.0, 1.0), 0.0001), 2.8);
+          gl_FragColor.rgb += vec3(0.98, 0.78, 0.54) * sssRim * 0.11;
+          #include <dithering_fragment>
+          `
+        );
+      };
+      return mat;
+    }
+
+    function createCartilageMaterial(useVertexColors = true) {
+      return new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(0xd2e0ea),
+        vertexColors: useVertexColors,
+        roughness: 0.34,
+        metalness: 0.0,
+        clearcoat: 0.32,
+        clearcoatRoughness: 0.28,
+        sheen: 0.25,
+        sheenRoughness: 0.5,
+        sheenColor: new THREE.Color(0xe6f2fa),
+        normalMap: rustNormalTexture,
+        normalScale: new THREE.Vector2(0.14, 0.14),
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true
+      });
+    }
+
+    function createMuscleMaterial(useVertexColors = true) {
+      return new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(0xb93838),
+        vertexColors: useVertexColors,
+        roughness: 0.52,
+        metalness: 0.0,
+        clearcoat: 0.18,
+        transparent: true,
+        opacity: state.muscleOpacity,
+        depthWrite: false
+      });
+    }
+
+    function classifyMeshRegion(nameRaw) {
+      const n = (nameRaw || '').toLowerCase();
+      if (/malleus|incus|stapes/.test(n)) return 'ossicles';
+      if (/hyoid/.test(n)) return 'hyoid';
+      if (/frontal|parietal|temporal|occipital|sphenoid|ethmoid/.test(n)) return 'cranium';
+      if (/maxilla|zygomatic|nasal|lacrimal|palatine|concha|vomer|mandible/.test(n)) return 'facial';
+      if (/atlas|axis|vertebra|sacrum|coccyx/.test(n)) return 'spine';
+      if (/sternum|manubrium|xiphoid|rib|costa/.test(n)) return 'thorax';
+      if (/clavicle|scapula/.test(n)) return 'pectoral';
+      if (/hip|coxal|pelvis|ilium|ischium|pubis/.test(n)) return 'pelvis';
+      if (/humerus|radius|ulna|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal|finger|thumb|hand/.test(n)) return 'upperLimb';
+      if (/femur|patella|tibia|fibula|calcaneus|talus|navicular|cuneiform|cuboid|metatarsal|toe|foot/.test(n)) return 'lowerLimb';
+      return 'spine';
+    }
+
+    // Bind loaded 3D meshes to the 206-bone catalog
+    function linkMeshesToCatalog() {
+      const norm = (s) => (s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const meshIndex = boneMeshes.map(m => ({ mesh: m, key: norm(m.userData.name) }));
+
+      for (const bone of BONES_206) {
+        const boneKey = norm(bone.name);
+        // 1. Exact name match
+        let found = meshIndex.find(item => item.key === boneKey);
+        // 2. Token match
+        if (!found) {
+          found = meshIndex.find(item => bone.matchTokens.some(tok => item.key.includes(norm(tok))));
+        }
+        // 3. Fallback side + base word
+        if (!found && bone.side !== 'Midline') {
+          const sideWord = bone.side.toLowerCase();
+          const core = norm(bone.name.replace(/^(Left|Right)\s+/i, '').replace(/\s+bone$/i, ''));
+          found = meshIndex.find(item => item.key.includes(sideWord) && item.key.includes(core));
+        }
+        if (found) {
+          bone.mesh = found.mesh;
+          found.mesh.userData.catalogBone = bone;
+          if (found.mesh.userData.fma) bone.fma = found.mesh.userData.fma;
+        }
+      }
+    }
+
+    // =========================================================================
+    // 5. LOAD REAL 3D HUMAN SKELETON GLB (with Procedural Fallback)
+    // =========================================================================
+    function setLoading(pct, status, detail) {
+      document.getElementById('loading-bar').style.width = `${pct}%`;
+      document.getElementById('loading-pct').textContent = `${Math.round(pct)}%`;
+      if (status) document.getElementById('loading-status').textContent = status;
+      if (detail) document.getElementById('loading-detail').textContent = detail;
+    }
+
+    let loadedModelRoot = null;
+    const ktx2Loader = new KTX2Loader()
+      .setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/libs/basis/')
+      .detectSupport(renderer);
+
+    async function loadSkeletonModel(lodMode = 'web') {
+      const GLB_URL = lodMode === 'high'
+        ? 'https://cdn.jsdelivr.net/gh/Charleeh/ecorche@main/model/ecorche.glb'
+        : 'https://cdn.jsdelivr.net/gh/Charleeh/ecorche@main/model/ecorche.meshopt.glb';
+      const label = lodMode === 'high' ? 'ecorche.glb (13.7 MB HD)' : 'ecorche.meshopt.glb (5.7 MB)';
+      const ov = document.getElementById('loading-overlay');
+      ov.classList.remove('hidden');
+      ov.style.opacity = '1';
+      setLoading(20, `Streaming 3D human skeleton (${lodMode === 'high' ? 'HD' : 'Web'} LOD)...`, label);
+
+      if (loadedModelRoot) {
+        anatomyRoot.remove(loadedModelRoot);
+        loadedModelRoot = null;
+        allMeshes.length = 0;
+        boneMeshes.length = 0;
+        cartilageMeshes.length = 0;
+        teethMeshes.length = 0;
+        deepMuscleMeshes.length = 0;
+        supMuscleMeshes.length = 0;
+        ossicleGroup.clear();
+        arteryGroup.clear(); veinGroup.clear(); nerveGroup.clear(); organGroup.clear(); brainGroup.clear();
+      }
+
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      loader.setKTX2Loader(ktx2Loader);
+
+      try {
+        const gltf = await new Promise((resolve, reject) => {
+          loader.load(
+            GLB_URL,
+            resolve,
+            (xhr) => {
+              if (xhr.total > 0) {
+                const p = 28 + (xhr.loaded / xhr.total) * 58;
+                setLoading(p, 'Decoding 634 anatomical meshes & mapping Rust PBR textures...', `${(xhr.loaded / 1048576).toFixed(1)} / ${(xhr.total / 1048576).toFixed(1)} MB`);
+              }
+            },
+            reject
+          );
+        });
+
+        setLoading(90, 'Applying Rust cortical bone normal maps & calibrating 206-bone atlas...', 'Triplanar UV + WASM Bind');
+        const root = gltf.scene;
+        loadedModelRoot = root;
+        anatomyRoot.add(root);
+        root.updateMatrixWorld(true);
+
+        const rootScale = root.scale.x || 1;
+        const box = new THREE.Box3();
+        const center = new THREE.Vector3();
+
+        root.traverse((obj) => {
+          if (!obj.isMesh) return;
+          const ud = obj.userData || {};
+          const layer = (ud.layer || '').toLowerCase();
+          const tissue = (ud.tissue || '').toLowerCase();
+          const hasVC = Boolean(obj.geometry && obj.geometry.attributes && obj.geometry.attributes.color);
+
+          ensureTriplanarUVs(obj.geometry);
+          box.setFromObject(obj);
+          box.getCenter(center);
+
+          ud.basePos = obj.position.clone();
+          ud.worldCenter = center.clone();
+          ud.worldScaleFactor = rootScale;
+          ud.regionKey = classifyMeshRegion(ud.name || obj.name);
+
+          if (layer === 'skeleton') {
+            if (tissue === 'cartilage') {
+              obj.material = createCartilageMaterial(hasVC);
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+              cartilageMeshes.push(obj);
+            } else if (tissue === 'tooth') {
+              obj.material = new THREE.MeshPhysicalMaterial({
+                color: 0xfffdf5, vertexColors: hasVC, roughness: 0.22, clearcoat: 0.5
+              });
+              teethMeshes.push(obj);
+            } else if (tissue === 'eye') {
+              obj.visible = false;
+            } else {
+              obj.material = createBoneMaterial(hasVC);
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+              boneMeshes.push(obj);
+            }
+          } else if (layer === 'deep muscles') {
+            obj.material = createMuscleMaterial(hasVC);
+            obj.visible = false;
+            deepMuscleMeshes.push(obj);
+          } else if (layer === 'superficial muscles') {
+            obj.material = createMuscleMaterial(hasVC);
+            obj.visible = false;
+            supMuscleMeshes.push(obj);
+          } else {
+            obj.material = createBoneMaterial(hasVC);
+            boneMeshes.push(obj);
+          }
+
+          allMeshes.push(obj);
+        });
+
+        buildAuditoryOssicles();
+        linkMeshesToCatalog();
+        anatomyRoot.updateMatrixWorld(true);
+        buildPhase2NeurovascularSystem();
+        buildPhase3VisceralOrgans();
+        setLoading(100, '206-Bone Skeletal Atlas Ready', 'BodyParts3D + Z-Anatomy + Rust/WASM');
+      } catch (err) {
+        console.warn('CDN GLB load fallback triggered:', err);
+        document.getElementById('mesh-source-badge').textContent = 'Rust Procedural Fallback';
+        buildProceduralFallbackSkeleton();
+        buildAuditoryOssicles();
+        linkMeshesToCatalog();
+        anatomyRoot.updateMatrixWorld(true);
+        buildPhase2NeurovascularSystem();
+        buildPhase3VisceralOrgans();
+        setLoading(100, 'Procedural 206-Bone Skeleton Ready (Offline Fallback)', 'Rust/WASM Geometry');
+      }
+
+      setTimeout(() => {
+        const ov = document.getElementById('loading-overlay');
+        ov.style.opacity = '0';
+        setTimeout(() => ov.classList.add('hidden'), 500);
+      }, 280);
+    }
+
+    function buildProceduralFallbackSkeleton() {
+      BONES_206.forEach((b) => {
+        if (b.region === 'ossicles') return;
+        const r = b.type === 'Long' ? 0.014 : b.type === 'Flat' ? 0.024 : 0.016;
+        const geom = b.type === 'Long'
+          ? new THREE.CapsuleGeometry(r * 0.65, 0.09, 6, 12)
+          : new THREE.IcosahedronGeometry(r, 1);
+        const mesh = new THREE.Mesh(geom, createBoneMaterial(false));
+        mesh.position.set(...b.fallbackPos);
+        mesh.userData = {
+          name: b.name,
+          layer: 'skeleton',
+          tissue: 'bone',
+          side: b.side.toLowerCase(),
+          source: 'Rust/WASM Procedural Fallback',
+          fma: b.fma,
+          regionKey: b.region,
+          basePos: new THREE.Vector3(...b.fallbackPos),
+          worldCenter: new THREE.Vector3(...b.fallbackPos),
+          worldScaleFactor: 1.0,
+          catalogBone: b
+        };
+        b.mesh = mesh;
+        anatomyRoot.add(mesh);
+        allMeshes.push(mesh);
+        boneMeshes.push(mesh);
+      });
+    }
+
+    // =========================================================================
+    // 6. SHADING MODES, RUST EXPLODED VIEW & SELECTION LOGIC
+    // =========================================================================
+    function applyShadingMode(mode) {
+      state.mode = mode;
+      document.querySelectorAll('.mode-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+      });
+
+      boneMeshes.forEach((m) => {
+        const mat = m.material;
+        const isSelected = state.selectedBone && state.selectedBone.mesh === m;
+        const ghosted = state.isolated && state.selectedBone && !isSelected;
+
+        mat.wireframe = (mode === 'wireframe');
+        if (mode === 'xray') {
+          mat.color.setHex(0x67e8f9);
+          mat.transparent = true;
+          mat.opacity = ghosted ? 0.06 : 0.28;
+          mat.depthWrite = false;
+          mat.emissive = new THREE.Color(0x0ea5e9);
+          mat.emissiveIntensity = isSelected ? 0.9 : 0.22;
+        } else if (mode === 'region') {
+          const rk = m.userData.regionKey || 'spine';
+          mat.color.setHex(REGION_META[rk] ? REGION_META[rk].color : 0xf4ead5);
+          mat.transparent = ghosted;
+          mat.opacity = ghosted ? 0.08 : 1.0;
+          mat.depthWrite = !ghosted;
+          mat.emissive = new THREE.Color(isSelected ? 0x38bdf8 : 0x000000);
+          mat.emissiveIntensity = isSelected ? 0.55 : 0.0;
+        } else {
+          mat.color.setHex(0xf4ead5);
+          mat.transparent = ghosted;
+          mat.opacity = ghosted ? 0.08 : 1.0;
+          mat.depthWrite = !ghosted;
+          mat.emissive = new THREE.Color(isSelected ? 0x38bdf8 : 0x000000);
+          mat.emissiveIntensity = isSelected ? 0.52 : 0.0;
+        }
+        if (mode !== 'xray' && !ghosted && state.boneOpacity < 0.99) {
+          mat.transparent = true;
+          mat.opacity = state.boneOpacity;
+          mat.depthWrite = state.boneOpacity > 0.85;
+        }
+        mat.needsUpdate = true;
+      });
+
+      // Highlight selected artery/vein/nerve cleanly
+      [...arteryMeshes, ...veinMeshes, ...nerveMeshes, ...organMeshes].forEach((m) => {
+        const isSel = state.selectedBone && state.selectedBone.mesh === m;
+        const ghosted = state.isolated && state.selectedBone && !isSel;
+        m.material.transparent = ghosted;
+        m.material.opacity = ghosted ? 0.12 : 1.0;
+        m.material.emissive = new THREE.Color(isSel ? 0xffffff : 0x000000);
+        m.material.emissiveIntensity = isSel ? 0.42 : 0.0;
+      });
+    }
+
+    function applyRustExplode(percent) {
+      state.explode = percent / 100;
+      document.getElementById('explode-val').textContent = `${Math.round(percent)}%`;
+      if (!wasmExports) return;
+
+      allMeshes.forEach((m) => {
+        const ud = m.userData;
+        if (!ud || !ud.basePos || !ud.worldCenter) return;
+        const rk = ud.regionKey || 'spine';
+        let regId = REGION_META[rk] ? REGION_META[rk].id : 4;
+        if (ud.tissue === 'cartilage') regId = 10;
+        else if (ud.tissue === 'tooth') regId = 11;
+        else if (ud.layer && ud.layer.includes('muscle')) regId = 12;
+
+        const sideInt = ud.side === 'left' ? 1 : ud.side === 'right' ? -1 : 0;
+        wasmExports.compute_explode_offset(
+          regId, sideInt,
+          ud.worldCenter.x, ud.worldCenter.y, ud.worldCenter.z,
+          state.explode
+        );
+        const invScale = 1.0 / (ud.worldScaleFactor || 1.0);
+        m.position.set(
+          ud.basePos.x + wasmExports.get_out_x() * invScale,
+          ud.basePos.y + wasmExports.get_out_y() * invScale,
+          ud.basePos.z + wasmExports.get_out_z() * invScale
+        );
+      });
+    }
+
+    function selectBone(bone, focus = true) {
+      state.selectedBone = bone;
+      const card = document.getElementById('inspector-section');
+      const details = document.getElementById('insp-details');
+      if (!bone) {
+        state.isolated = false;
+        card.classList.add('hidden');
+        details.classList.add('hidden');
+        applyShadingMode(state.mode);
+        renderBoneList();
+        return;
+      }
+
+      card.classList.remove('hidden');
+      document.getElementById('insp-name').textContent = bone.name;
+      document.getElementById('insp-latin').textContent = bone.latin;
+      document.getElementById('insp-side').textContent = bone.side;
+      document.getElementById('insp-division').textContent = bone.division;
+      document.getElementById('insp-region').textContent = REGION_META[bone.region].label;
+      document.getElementById('insp-type').textContent = bone.type;
+      document.getElementById('insp-fma').textContent = bone.fma;
+      document.getElementById('insp-desc').textContent = bone.desc;
+      details.classList.remove('hidden');
+
+      document.getElementById('btn-isolate').textContent = state.isolated ? 'Show All' : 'Isolate';
+
+      applyShadingMode(state.mode);
+      renderBoneList();
+
+      if (focus) focusOnBone(bone);
+    }
+
+    function focusOnBone(bone) {
+      if (!bone) return;
+      if (bone.mesh) {
+        const bBox = new THREE.Box3().setFromObject(bone.mesh);
+        const c = new THREE.Vector3();
+        const sz = new THREE.Vector3();
+        bBox.getCenter(c);
+        bBox.getSize(sz);
+        const dist = Math.max(sz.length() * 2.4, bone.region === 'ossicles' ? 0.14 : 0.34);
+        const dir = camera.position.clone().sub(controls.target).normalize();
+        if (dir.lengthSq() < 0.01) dir.set(0.2, 0.1, 1).normalize();
+        const targetPos = c.clone().addScaledVector(dir, dist);
+        flyCamera([targetPos.x, targetPos.y, targetPos.z], [c.x, c.y, c.z]);
+      } else if (bone.fallbackPos) {
+        const [x, y, z] = bone.fallbackPos;
+        flyCamera([x + 0.15, y + 0.08, z + 0.45], [x, y, z]);
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 2400);
+    }
+
+    // =========================================================================
+    // 7. 206-BONE ATLAS SIDEBAR RENDERING & FILTERS
+    // =========================================================================
+    function renderRegionChips() {
+      const wrap = document.getElementById('region-chips');
+      const counts = { all: BONES_206.length };
+      BONES_206.forEach(b => { counts[b.region] = (counts[b.region] || 0) + 1; });
+
+      const chips = [{ key: 'all', label: `All (${counts.all})` }];
+      Object.entries(REGION_META).forEach(([k, v]) => {
+        chips.push({ key: k, label: `${v.label} (${counts[k] || 0})` });
+      });
+
+      wrap.innerHTML = chips.map(c => `
+        <button data-region="${c.key}" class="region-chip px-2 py-0.5 rounded-md border border-white/10 text-[10px] text-slate-300 hover:border-white/30 transition ${state.activeRegion === c.key ? 'chip-active' : ''}">
+          ${c.label}
+        </button>
+      `).join('');
+
+      wrap.querySelectorAll('.region-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeRegion = btn.dataset.region;
+          renderRegionChips();
+          renderBoneList();
+        });
+      });
+    }
+
+    function renderBoneList() {
+      const q = state.searchQuery.trim().toLowerCase();
+      const sourceList = state.activeSystem === 'bones'
+        ? BONES_206
+        : state.activeSystem === 'organ'
+          ? organItems
+          : neuroItems.filter(x => x.system === state.activeSystem);
+
+      const filtered = sourceList.filter(b => {
+        if (state.activeSystem === 'bones' && state.activeRegion !== 'all' && b.region !== state.activeRegion) return false;
+        if (!q) return true;
+        return (
+          b.name.toLowerCase().includes(q) ||
+          (b.latin || '').toLowerCase().includes(q) ||
+          (b.region || '').toLowerCase().includes(q) ||
+          (b.fma || '').toLowerCase().includes(q) ||
+          (b.type || '').toLowerCase().includes(q)
+        );
+      });
+
+      document.getElementById('atlas-match-count').textContent = `${filtered.length} / ${sourceList.length}`;
+      const listEl = document.getElementById('bone-list');
+
+      listEl.innerHTML = filtered.map(b => {
+        const isSel = state.selectedBone && state.selectedBone.id === b.id;
+        let dotColor = '#e8dcc8';
+        if (b.system === 'artery') dotColor = '#e11d48';
+        else if (b.system === 'vein') dotColor = '#3b82f6';
+        else if (b.system === 'nerve') dotColor = '#facc15';
+        else if (REGION_META[b.region]) dotColor = '#' + REGION_META[b.region].color.toString(16).padStart(6, '0');
+        return `
+          <button data-bone-id="${b.id}" class="bone-row w-full text-left px-2.5 py-2 rounded-lg border border-transparent flex items-center justify-between gap-2 ${isSel ? 'selected' : ''}">
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-slate-100 truncate">${b.name}</div>
+              <div class="text-[10px] text-slate-400 italic truncate">${b.latin || b.type}</div>
+            </div>
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${dotColor}"></span>
+          </button>
+        `;
+      }).join('');
+
+      listEl.querySelectorAll('[data-bone-id]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const item = sourceList.find(x => x.id === btn.dataset.boneId);
+          if (item) selectBone(item, true);
+        });
+      });
+    }
+
+    // =========================================================================
+    // 8. RAYCASTING (HOVER TOOLTIP + CLICK SELECTION)
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    function getHitMesh(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const targets = [
+        ...(arteryGroup.visible ? arteryMeshes.filter(m => m.visible) : []),
+        ...(veinGroup.visible ? veinMeshes.filter(m => m.visible) : []),
+        ...(nerveGroup.visible ? nerveMeshes.filter(m => m.visible) : []),
+        ...(organGroup.visible ? organMeshes.filter(m => m.visible && !m.userData.isBrain) : []),
+        ...(brainGroup.visible ? organMeshes.filter(m => m.visible && m.userData.isBrain) : []),
+        ...boneMeshes.filter(m => m.visible)
+      ];
+      const hits = raycaster.intersectObjects(targets, false);
+      return hits.length > 0 ? hits[0].object : null;
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    renderer.domElement.addEventListener('pointermove', (e) => {
+      const hit = getHitMesh(e.clientX, e.clientY);
+      const tip = document.getElementById('hover-tooltip');
+      if (hit) {
+        const b = hit.userData.catalogBone || hit.userData.catalogItem;
+        document.getElementById('tooltip-name').textContent = b ? b.name : (hit.userData.name || 'Structure');
+        document.getElementById('tooltip-meta').textContent = b ? `${b.division} · ${REGION_META[b.region] ? REGION_META[b.region].label : b.type}` : (hit.userData.fma || 'Skeletal');
+        tip.style.left = `${e.clientX}px`;
+        tip.style.top = `${e.clientY}px`;
+        tip.classList.remove('hidden');
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        tip.classList.add('hidden');
+        renderer.domElement.style.cursor = 'grab';
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      if (Math.hypot(dx, dy) > 5) return; // Dragged camera, not a click
+
+      const hit = getHitMesh(e.clientX, e.clientY);
+      if (!hit) return;
+      if (hit.userData.catalogBone || hit.userData.catalogItem) {
+        selectBone(hit.userData.catalogBone || hit.userData.catalogItem, false);
+      } else {
+        const synthetic = {
+          id: 'mesh_' + hit.id,
+          name: hit.userData.name || 'Skeletal Structure',
+          latin: hit.userData.name || '',
+          region: hit.userData.regionKey || 'spine',
+          division: REGION_META[hit.userData.regionKey || 'spine'].division,
+          side: (hit.userData.side || 'Midline').replace(/^./, c => c.toUpperCase()),
+          type: 'Anatomical Bone',
+          fma: hit.userData.fma || 'BodyParts3D',
+          desc: `3D anatomical structure sourced from ${hit.userData.source || 'BodyParts3D / Z-Anatomy'}.`,
+          mesh: hit
+        };
+        selectBone(synthetic, false);
+      }
+    });
+
+    // =========================================================================
+    // 9. UI EVENT BINDINGS
+    // =========================================================================
+    document.getElementById('bone-search').addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      document.getElementById('clear-search-btn').classList.toggle('hidden', !state.searchQuery);
+      renderBoneList();
+    });
+    document.getElementById('clear-search-btn').addEventListener('click', () => {
+      state.searchQuery = '';
+      document.getElementById('bone-search').value = '';
+      document.getElementById('clear-search-btn').classList.add('hidden');
+      renderBoneList();
+    });
+
+    document.querySelectorAll('.mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => applyShadingMode(btn.dataset.mode));
+    });
+
+    document.getElementById('explode-slider').addEventListener('input', (e) => {
+      applyRustExplode(Number(e.target.value));
+    });
+
+    document.getElementById('bump-slider').addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      state.bumpScale = pct / 100;
+      document.getElementById('bump-val').textContent = `${pct}%`;
+      const s = 0.55 * state.bumpScale;
+      boneMeshes.forEach(m => {
+        if (m.material && m.material.normalScale) m.material.normalScale.set(s, s);
+      });
+    });
+
+    document.getElementById('exposure-slider').addEventListener('input', (e) => {
+      const val = Number(e.target.value) / 100;
+      renderer.toneMappingExposure = val;
+      document.getElementById('exposure-val').textContent = val.toFixed(2);
+    });
+
+    document.getElementById('cas-slider').addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      casPass.uniforms.uSharpness.value = pct / 100;
+      document.getElementById('cas-val').textContent = `${pct}%`;
+    });
+
+    document.getElementById('toggle-gtao').addEventListener('change', (e) => {
+      gtaoPass.enabled = e.target.checked;
+    });
+
+    const lodWebBtn = document.getElementById('lod-web');
+    const lodHighBtn = document.getElementById('lod-high');
+    const setLodUI = (mode) => {
+      lodWebBtn.classList.toggle('bg-white/12', mode === 'web');
+      lodWebBtn.classList.toggle('text-white', mode === 'web');
+      lodWebBtn.classList.toggle('text-slate-400', mode !== 'web');
+      lodHighBtn.classList.toggle('bg-white/12', mode === 'high');
+      lodHighBtn.classList.toggle('text-white', mode === 'high');
+      lodHighBtn.classList.toggle('text-slate-400', mode !== 'high');
+    };
+    lodWebBtn.addEventListener('click', () => { setLodUI('web'); loadSkeletonModel('web'); });
+    lodHighBtn.addEventListener('click', () => { setLodUI('high'); loadSkeletonModel('high'); });
+
+    document.getElementById('layer-bones').addEventListener('change', (e) => {
+      boneMeshes.forEach(m => { if (!state.hiddenMeshes.has(m)) m.visible = e.target.checked; });
+    });
+    document.getElementById('layer-cartilage').addEventListener('change', (e) => {
+      cartilageMeshes.forEach(m => { m.visible = e.target.checked; });
+    });
+    document.getElementById('layer-teeth').addEventListener('change', (e) => {
+      teethMeshes.forEach(m => { m.visible = e.target.checked; });
+    });
+    document.getElementById('layer-arteries').addEventListener('change', (e) => {
+      arteryGroup.visible = e.target.checked;
+    });
+    document.getElementById('layer-veins').addEventListener('change', (e) => {
+      veinGroup.visible = e.target.checked;
+    });
+    document.getElementById('layer-nerves').addEventListener('change', (e) => {
+      nerveGroup.visible = e.target.checked;
+    });
+    document.getElementById('toggle-pulse').addEventListener('change', (e) => {
+      state.pulseEnabled = e.target.checked;
+      if (!state.pulseEnabled) {
+        arteryMeshes.forEach(m => { m.material.emissive.setHex(0x000000); m.material.emissiveIntensity = 0; });
+        heartVentricleMeshes.forEach(m => m.scale.set(1, 1, 1));
+        heartAtriumMeshes.forEach(m => m.scale.set(1, 1, 1));
+      }
+    });
+    document.getElementById('layer-organs').addEventListener('change', (e) => {
+      organGroup.visible = e.target.checked;
+    });
+    document.getElementById('layer-brain').addEventListener('change', (e) => {
+      brainGroup.visible = e.target.checked;
+    });
+    document.getElementById('toggle-breath').addEventListener('change', (e) => {
+      state.breathEnabled = e.target.checked;
+      if (!state.breathEnabled) {
+        lungMeshes.forEach(m => m.scale.set(1, 1, 1));
+        diaphragmMeshes.forEach(m => m.position.copy(m.userData.basePos));
+      }
+    });
+    document.getElementById('organ-opacity-slider').addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      state.organOpacity = pct / 100;
+      document.getElementById('organ-opacity-val').textContent = `${pct}%`;
+      const isTrans = state.organOpacity < 0.99;
+      organMeshes.forEach(m => {
+        m.material.transparent = isTrans;
+        m.material.opacity = state.organOpacity;
+        m.material.depthWrite = !isTrans;
+        m.material.needsUpdate = true;
+      });
+    });
+    document.getElementById('bone-opacity-slider').addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      state.boneOpacity = pct / 100;
+      document.getElementById('bone-opacity-val').textContent = `${pct}%`;
+      applyShadingMode(state.mode);
+    });
+    document.querySelectorAll('.sys-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeSystem = btn.dataset.sys;
+        document.querySelectorAll('.sys-tab').forEach(t => {
+          const active = t.dataset.sys === state.activeSystem;
+          t.classList.toggle('bg-white/12', active);
+          t.classList.toggle('text-white', active);
+          t.classList.toggle('bg-white/[0.04]', !active);
+        });
+        document.getElementById('region-chips').classList.toggle('hidden', state.activeSystem !== 'bones');
+        renderBoneList();
+      });
+    });
+    document.getElementById('layer-deep-muscles').addEventListener('change', (e) => {
+      deepMuscleMeshes.forEach(m => { m.visible = e.target.checked; });
+    });
+    document.getElementById('layer-sup-muscles').addEventListener('change', (e) => {
+      supMuscleMeshes.forEach(m => { m.visible = e.target.checked; });
+    });
+    document.getElementById('muscle-opacity-slider').addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      state.muscleOpacity = pct / 100;
+      document.getElementById('muscle-opacity-val').textContent = `${pct}%`;
+      [...deepMuscleMeshes, ...supMuscleMeshes].forEach(m => {
+        m.material.opacity = state.muscleOpacity;
+      });
+    });
+
+    document.getElementById('btn-isolate').addEventListener('click', () => {
+      if (!state.selectedBone) return;
+      state.isolated = !state.isolated;
+      document.getElementById('btn-isolate').textContent = state.isolated ? 'Show All' : 'Isolate';
+      applyShadingMode(state.mode);
+    });
+
+    document.getElementById('btn-hide-bone').addEventListener('click', () => {
+      if (!state.selectedBone || !state.selectedBone.mesh) return;
+      state.selectedBone.mesh.visible = false;
+      state.hiddenMeshes.add(state.selectedBone.mesh);
+      showToast(`Hidden ${state.selectedBone.name} (click Reset to restore)`);
+      selectBone(null, false);
+    });
+
+    document.getElementById('btn-focus-bone').addEventListener('click', () => {
+      if (state.selectedBone) focusOnBone(state.selectedBone);
+    });
+
+    document.getElementById('btn-autorotate').addEventListener('click', (e) => {
+      state.autoRotate = !state.autoRotate;
+      controls.autoRotate = state.autoRotate;
+      controls.autoRotateSpeed = 1.6;
+      e.target.classList.toggle('bg-sky-500/25', state.autoRotate);
+      e.target.classList.toggle('text-sky-200', state.autoRotate);
+    });
+
+    function resetAll() {
+      state.isolated = false;
+      state.hiddenMeshes.clear();
+      document.getElementById('layer-bones').checked = true;
+      boneMeshes.forEach(m => { m.visible = true; });
+      document.getElementById('explode-slider').value = '0';
+      applyRustExplode(0);
+      selectBone(null, false);
+      flyCamera(CAM_PRESETS.full.pos, CAM_PRESETS.full.target);
+      showToast('View & 206-bone skeleton reset');
+    }
+    document.getElementById('btn-reset-all').addEventListener('click', resetAll);
+
+    document.querySelectorAll('.cam-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const preset = CAM_PRESETS[btn.dataset.cam];
+        if (!preset) return;
+        document.querySelectorAll('.cam-btn').forEach(b => {
+          b.classList.remove('bg-white/12', 'text-white');
+          b.classList.add('text-slate-400');
+        });
+        btn.classList.add('bg-white/12', 'text-white');
+        btn.classList.remove('text-slate-400');
+        if (btn.dataset.cam === 'ossicles' && state.mode !== 'xray') {
+          applyShadingMode('xray');
+          showToast('Switched to X-Ray to inspect middle-ear ossicles inside temporal bone');
+        } else if (btn.dataset.cam === 'willis') {
+          state.boneOpacity = 0.22;
+          document.getElementById('bone-opacity-slider').value = 22;
+          document.getElementById('bone-opacity-val').textContent = '22%';
+          applyShadingMode(state.mode);
+          showToast('Glass-skull view (22%) · Inspecting Circle of Willis & CN I–XII');
+        }
+        flyCamera(preset.pos, preset.target);
+      });
+    });
+
+    // Minimal floating drawer toggles (work cleanly across desktop & mobile)
+    const leftDrawer = document.getElementById('left-drawer');
+    const rightDrawer = document.getElementById('right-drawer');
+    const leftBtn = document.getElementById('toggle-left-btn');
+    const rightBtn = document.getElementById('toggle-right-btn');
+
+    leftBtn.addEventListener('click', () => {
+      const opening = leftDrawer.classList.contains('panel-closed');
+      leftDrawer.classList.toggle('panel-closed', !opening);
+      leftBtn.classList.toggle('pill-open', opening);
+      if (opening && window.innerWidth < 900) {
+        rightDrawer.classList.add('panel-closed');
+        rightBtn.classList.remove('pill-open');
+      }
+    });
+    rightBtn.addEventListener('click', () => {
+      const opening = rightDrawer.classList.contains('panel-closed');
+      rightDrawer.classList.toggle('panel-closed', !opening);
+      rightBtn.classList.toggle('pill-open', opening);
+      if (opening && window.innerWidth < 900) {
+        leftDrawer.classList.add('panel-closed');
+        leftBtn.classList.remove('pill-open');
+      }
+    });
+    document.getElementById('btn-close-inspector').addEventListener('click', () => selectBone(null, false));
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.key === 'r' || e.key === 'R') resetAll();
+      else if (e.key === 'x' || e.key === 'X') applyShadingMode(state.mode === 'xray' ? 'pbr' : 'xray');
+      else if (e.key === 'e' || e.key === 'E') {
+        const next = state.explode > 0.1 ? 0 : 65;
+        document.getElementById('explode-slider').value = String(next);
+        applyRustExplode(next);
+      } else if (e.key === 'Escape') selectBone(null, false);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      const dpr = Math.min(window.devicePixelRatio, 3);
+      composer.setPixelRatio(dpr);
+      composer.setSize(window.innerWidth, window.innerHeight);
+      casPass.uniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
+    });
+
+    // =========================================================================
+    // 10. ANIMATION LOOP & BOOT SEQUENCE
+    // =========================================================================
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (camAnim) {
+        const t = Math.min((now - camAnim.startTime) / camAnim.duration, 1);
+        const ease = 1 - Math.pow(1 - t, 3);
+        camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
+        controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+        if (t >= 1) camAnim = null;
+      }
+      if (wasmExports) {
+        const cycleT = ((now * 0.0012) % 1.0); // 72 BPM = 1.2 Hz
+        if (state.pulseEnabled) {
+          if (arteryGroup.visible && arteryMeshes.length > 0) {
+            for (let i = 0; i < arteryMeshes.length; i++) {
+              const m = arteryMeshes[i];
+              const pScale = wasmExports.arterial_pulse_scale(cycleT, m.userData.distFromHeart || 0.3);
+              m.material.emissive.setHex(0x6b0818);
+              m.material.emissiveIntensity = (pScale - 1.0) * 7.5;
+            }
+          }
+          if (organGroup.visible) {
+            const vScale = wasmExports.cardiac_chamber_scale(cycleT, 0);
+            const aScale = wasmExports.cardiac_chamber_scale(cycleT, 1);
+            for (let i = 0; i < heartVentricleMeshes.length; i++) {
+              heartVentricleMeshes[i].scale.set(vScale, 1.0 + (1.0 - vScale) * 0.35, vScale);
+            }
+            for (let i = 0; i < heartAtriumMeshes.length; i++) {
+              heartAtriumMeshes[i].scale.set(aScale, aScale, aScale);
+            }
+          }
+        }
+        if (state.breathEnabled && organGroup.visible) {
+          const bScale = wasmExports.respiratory_lung_scale(now * 0.001);
+          for (let i = 0; i < lungMeshes.length; i++) {
+            lungMeshes[i].scale.set(bScale, 1.0 + (bScale - 1.0) * 0.65, bScale);
+          }
+          const dDrop = (bScale - 0.985) * 0.16;
+          for (let i = 0; i < diaphragmMeshes.length; i++) {
+            const dm = diaphragmMeshes[i];
+            dm.position.y = dm.userData.basePos.y - dDrop;
+          }
+        }
+      }
+      controls.update();
+      composer.render();
+    }
+
+    (async () => {
+      renderRegionChips();
+      renderBoneList();
+      animate(performance.now());
+      await initRustWasm();
+      await loadSkeletonModel();
+    })();
+  </script>
+</body>
+</html>

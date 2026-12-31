@@ -1,0 +1,17 @@
+[package]
+name = "anatomy_core"
+version = "0.1.0"
+edition = "2021"
+description = "Rust/WASM core engine for the 3D-Anatomy 206-bone human skeletal atlas: procedural cortical bone PBR textures, exploded-view kinematics, and parametric auditory ossicle geometry."
+license = "MIT"
+repository = "https://github.com/owaiskhan-ash/3D-Anatomy"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
