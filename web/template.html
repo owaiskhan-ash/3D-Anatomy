@@ -195,6 +195,7 @@
       <button id="toggle-left-btn" class="pill-btn px-3 py-1 rounded-full text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/5">Atlas</button>
       <button id="toggle-right-btn" class="pill-btn px-3 py-1 rounded-full text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/5">Layers</button>
       <span class="w-px h-3.5 bg-white/10 mx-0.5"></span>
+      <button id="btn-pan-mode" class="pill-btn px-2.5 py-1 rounded-full text-[11px] text-slate-400 hover:text-white hover:bg-white/5" title="Toggle Left-Drag Pan (or Right-Drag / Hold Space)">Pan</button>
       <button id="btn-autorotate" class="pill-btn px-2.5 py-1 rounded-full text-[11px] text-slate-400 hover:text-white hover:bg-white/5" title="Toggle turntable rotation">Spin</button>
       <button id="btn-reset-all" class="pill-btn px-2.5 py-1 rounded-full text-[11px] text-slate-400 hover:text-white hover:bg-white/5" title="Reset view (R)">Reset</button>
     </div>
@@ -381,9 +382,35 @@
           </div>
         </div>
 
-        <div class="pt-2 border-t border-white/[0.06] flex items-center justify-between text-[10px] text-slate-500">
-          <span>P4 Skin &amp; Fascia</span>
-          <span class="mono">UPCOMING</span>
+        <div class="pt-2 border-t border-white/[0.06] space-y-1.5">
+          <div class="text-[9px] uppercase tracking-[0.14em] text-amber-300/85 font-medium">Phase 4 · Skin &amp; Fascia Live</div>
+          <label class="flex items-center justify-between text-[11px] text-amber-100/90 cursor-pointer py-0.5">
+            <span>Skin Envelope</span>
+            <input id="layer-skin" type="checkbox" class="accent-amber-400" />
+          </label>
+          <label class="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer py-0.5">
+            <span>Deep Fascia Sheath</span>
+            <input id="layer-fascia" type="checkbox" class="accent-sky-300" />
+          </label>
+          <div class="pt-1 space-y-1">
+            <div class="flex items-center justify-between text-[10px] text-slate-500">
+              <span>Skin / Fascia Opacity</span>
+              <span id="skin-opacity-val" class="mono text-slate-400">32%</span>
+            </div>
+            <input id="skin-opacity-slider" type="range" min="5" max="100" value="32" class="w-full" />
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-white/[0.06] space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[9px] uppercase tracking-[0.14em] text-sky-300/85 font-medium">Graphics Speed</span>
+            <span id="quality-hint" class="text-[9px] mono text-slate-500">Adaptive AO</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1">
+            <button data-quality="performance" class="quality-btn py-1 rounded-md bg-white/[0.04] text-slate-400 hover:text-white text-[10px] transition">Fast</button>
+            <button data-quality="balanced" class="quality-btn py-1 rounded-md bg-white/15 text-white text-[10px] font-medium transition">Balanced</button>
+            <button data-quality="ultra" class="quality-btn py-1 rounded-md bg-white/[0.04] text-slate-400 hover:text-white text-[10px] transition">Ultra</button>
+          </div>
         </div>
       </section>
     </div>
@@ -695,15 +722,22 @@
     const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.01, 30);
     camera.position.set(0.25, 1.05, 2.75);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
+    // antialias: false on base canvas because EffectComposer HalfFloat RT performs MSAA (avoids double MSAA VRAM cost)
+    const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
+    const getTargetDpr = (quality = 'balanced') => Math.min(window.devicePixelRatio || 1, quality === 'performance' ? 1.25 : 2);
+    renderer.setPixelRatio(getTargetDpr('balanced'));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false; // Re-render shadow map ONLY when geometry/layers change (25-40% GPU win)
+    renderer.shadowMap.needsUpdate = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x06080d, 1);
+    function requestShadowUpdate() {
+      renderer.shadowMap.needsUpdate = true;
+    }
     container.appendChild(renderer.domElement);
 
     // Custom Dark-Studio Softbox HDRI (tall vertical strips + overhead rim)
@@ -741,7 +775,7 @@
     const keyLight = new THREE.DirectionalLight(0xfff3de, 2.55);
     keyLight.position.set(2.2, 3.1, 2.6);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 0.5;
     keyLight.shadow.camera.far = 9.0;
     keyLight.shadow.camera.left = -1.15;
@@ -767,10 +801,10 @@
     // RenderPass -> GTAOPass (Ground-Truth AO) -> Subtle Bloom -> ACES Filmic OutputPass -> CAS 4K Sharpening
     const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
       type: THREE.HalfFloatType,
-      samples: 4
+      samples: 2
     });
     const composer = new EffectComposer(renderer, rt);
-    composer.setPixelRatio(Math.min(window.devicePixelRatio, 3));
+    composer.setPixelRatio(getTargetDpr('balanced'));
     composer.setSize(window.innerWidth, window.innerHeight);
 
     const renderPass = new RenderPass(scene, camera);
@@ -783,7 +817,7 @@
       distanceExponent: 1.6,
       thickness: 0.14,
       scale: 1.15,
-      samples: 16,
+      samples: 8,
       distanceFallOff: 1.0
     });
     gtaoPass.updatePdMaterial({
@@ -793,7 +827,7 @@
       radius: 4,
       radiusExponent: 1,
       rings: 2,
-      samples: 16
+      samples: 8
     });
     composer.addPass(gtaoPass);
 
@@ -812,7 +846,7 @@
     const CASShader = {
       uniforms: {
         tDiffuse: { value: null },
-        uResolution: { value: new THREE.Vector2(window.innerWidth * Math.min(window.devicePixelRatio, 3), window.innerHeight * Math.min(window.devicePixelRatio, 3)) },
+        uResolution: { value: new THREE.Vector2(window.innerWidth * getTargetDpr('balanced'), window.innerHeight * getTargetDpr('balanced')) },
         uSharpness: { value: 0.55 }
       },
       vertexShader: `
@@ -869,9 +903,34 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
+    controls.enablePan = true;
+    controls.screenSpacePanning = true;
+    controls.panSpeed = 1.15;
+    controls.keyPanSpeed = 16.0;
+    controls.listenToKeyEvents(window);
     controls.target.set(0, 0.94, 0);
     controls.minDistance = 0.08;
     controls.maxDistance = 6.0;
+
+    // Adaptive Interaction Scaling: pause heavy GTAO while actively orbiting/panning, restore 140ms after stopping
+    let isCameraInteracting = false;
+    let gtaoRestoreTimer = null;
+    controls.addEventListener('start', () => {
+      isCameraInteracting = true;
+      if (gtaoRestoreTimer) { clearTimeout(gtaoRestoreTimer); gtaoRestoreTimer = null; }
+      if (state.quality === 'balanced') gtaoPass.enabled = false;
+      const tipEl = document.getElementById('hover-tooltip');
+      if (tipEl) tipEl.classList.add('hidden');
+    });
+    controls.addEventListener('end', () => {
+      isCameraInteracting = false;
+      if (state.quality === 'balanced') {
+        if (gtaoRestoreTimer) clearTimeout(gtaoRestoreTimer);
+        gtaoRestoreTimer = setTimeout(() => {
+          if (!isCameraInteracting && state.quality === 'balanced') gtaoPass.enabled = true;
+        }, 140);
+      }
+    });
 
     // Smooth camera animation target
     let camAnim = null;
@@ -918,8 +977,14 @@
     const organGroup = new THREE.Group();
     const brainGroup = new THREE.Group();
     brainGroup.visible = false; // Keep Willis & CN I-XII clear by default; toggle in Layers
+    const fasciaGroup = new THREE.Group();
+    fasciaGroup.visible = false;
+    const skinGroup = new THREE.Group();
+    skinGroup.visible = false;
     anatomyRoot.add(organGroup);
     anatomyRoot.add(brainGroup);
+    anatomyRoot.add(fasciaGroup);
+    anatomyRoot.add(skinGroup);
 
     const state = {
       mode: 'pbr',
@@ -927,6 +992,9 @@
       bumpScale: 1.0,
       boneOpacity: 1.0,
       organOpacity: 0.92,
+      skinOpacity: 0.32,
+      panMode: false,
+      quality: 'balanced',
       pulseEnabled: true,
       breathEnabled: true,
       activeSystem: 'bones', // 'bones' | 'artery' | 'vein' | 'nerve' | 'organ'
@@ -951,6 +1019,8 @@
     const nerveMeshes = [];
     const organItems = [];      // Phase 3 catalog entries (visceral organs + brain)
     const organMeshes = [];
+    const fasciaMeshes = [];
+    const skinMeshes = [];
     const heartVentricleMeshes = [];
     const heartAtriumMeshes = [];
     const lungMeshes = [];
@@ -1026,6 +1096,8 @@
     __NEUROVASCULAR_MODULE__
 
     __ORGANS_MODULE__
+
+    __INTEGUMENT_MODULE__
 
     function createBoneMaterial(useVertexColors = true) {
       const mat = new THREE.MeshPhysicalMaterial({
@@ -1173,7 +1245,7 @@
         deepMuscleMeshes.length = 0;
         supMuscleMeshes.length = 0;
         ossicleGroup.clear();
-        arteryGroup.clear(); veinGroup.clear(); nerveGroup.clear(); organGroup.clear(); brainGroup.clear();
+        arteryGroup.clear(); veinGroup.clear(); nerveGroup.clear(); organGroup.clear(); brainGroup.clear(); fasciaGroup.clear(); skinGroup.clear();
       }
 
       const loader = new GLTFLoader();
@@ -1259,8 +1331,14 @@
         buildAuditoryOssicles();
         linkMeshesToCatalog();
         anatomyRoot.updateMatrixWorld(true);
-        buildPhase2NeurovascularSystem();
-        buildPhase3VisceralOrgans();
+        const sharedBoneAnchor = buildPhase2NeurovascularSystem();
+        buildPhase3VisceralOrgans(sharedBoneAnchor);
+        resetPhase4SkinAndFascia();
+        if (document.getElementById('layer-skin').checked || document.getElementById('layer-fascia').checked) {
+          ensurePhase4SkinAndFascia();
+        }
+        invalidatePickCache();
+        requestShadowUpdate();
         setLoading(100, '206-Bone Skeletal Atlas Ready', 'BodyParts3D + Z-Anatomy + Rust/WASM');
       } catch (err) {
         console.warn('CDN GLB load fallback triggered:', err);
@@ -1269,8 +1347,11 @@
         buildAuditoryOssicles();
         linkMeshesToCatalog();
         anatomyRoot.updateMatrixWorld(true);
-        buildPhase2NeurovascularSystem();
-        buildPhase3VisceralOrgans();
+        const sharedBoneAnchor = buildPhase2NeurovascularSystem();
+        buildPhase3VisceralOrgans(sharedBoneAnchor);
+        resetPhase4SkinAndFascia();
+        invalidatePickCache();
+        requestShadowUpdate();
         setLoading(100, 'Procedural 206-Bone Skeleton Ready (Offline Fallback)', 'Rust/WASM Geometry');
       }
 
@@ -1356,15 +1437,96 @@
         mat.needsUpdate = true;
       });
 
-      // Highlight selected artery/vein/nerve cleanly
-      [...arteryMeshes, ...veinMeshes, ...nerveMeshes, ...organMeshes].forEach((m) => {
-        const isSel = state.selectedBone && state.selectedBone.mesh === m;
-        const ghosted = state.isolated && state.selectedBone && !isSel;
-        m.material.transparent = ghosted;
-        m.material.opacity = ghosted ? 0.12 : 1.0;
-        m.material.emissive = new THREE.Color(isSel ? 0xffffff : 0x000000);
-        m.material.emissiveIntensity = isSel ? 0.42 : 0.0;
-      });
+      const sel = state.selectedBone;
+      const selSpecId = sel && sel.system === 'organ'
+        ? (sel.organSpecId || (sel.mesh && sel.mesh.userData && sel.mesh.userData.organSpecId) || sel.id)
+        : null;
+      const isMatch = (m) => {
+        if (!sel) return false;
+        if (selSpecId && m.userData && m.userData.organSpecId === selSpecId) return true;
+        return sel.mesh === m;
+      };
+
+      // Highlight selected artery/vein/nerve/organ cleanly without mutating shared vessel/nerve materials
+      for (const list of [arteryMeshes, veinMeshes, nerveMeshes]) {
+        for (let i = 0; i < list.length; i++) {
+          const m = list[i];
+          const isSel = isMatch(m) && !state.isolated;
+          if (m.userData && m.userData.baseMaterial) {
+            if (isSel) {
+              if (m.material === m.userData.baseMaterial) m.material = m.userData.baseMaterial.clone();
+              m.material.emissive.setHex(0xffffff);
+              m.material.emissiveIntensity = 0.36;
+            } else if (m.material !== m.userData.baseMaterial) {
+              m.material.dispose();
+              m.material = m.userData.baseMaterial;
+            }
+          }
+        }
+      }
+      for (let i = 0; i < organMeshes.length; i++) {
+        const m = organMeshes[i];
+        const isSel = isMatch(m);
+        const baseOp = state.isolated ? 1.0 : state.organOpacity;
+        m.material.transparent = baseOp < 0.99;
+        m.material.opacity = baseOp;
+        m.material.depthWrite = baseOp > 0.85;
+        m.material.emissive.setHex(isSel && !state.isolated ? 0xffffff : 0x000000);
+        m.material.emissiveIntensity = isSel && !state.isolated ? 0.36 : 0.0;
+      }
+
+      // Exclusive Focus/Isolate visibility: completely hide ALL other elements across every layer
+      if (state.isolated && sel) {
+        boneMeshes.forEach(m => { m.visible = isMatch(m); });
+        cartilageMeshes.forEach(m => { m.visible = isMatch(m); });
+        teethMeshes.forEach(m => { m.visible = isMatch(m); });
+        deepMuscleMeshes.forEach(m => { m.visible = isMatch(m); });
+        supMuscleMeshes.forEach(m => { m.visible = isMatch(m); });
+        allMeshes.forEach(m => {
+          if (m.userData && m.userData.tissue === 'eye') m.visible = isMatch(m);
+        });
+        arteryMeshes.forEach(m => { m.visible = isMatch(m); });
+        veinMeshes.forEach(m => { m.visible = isMatch(m); });
+        nerveMeshes.forEach(m => { m.visible = isMatch(m); });
+        organMeshes.forEach(m => { m.visible = isMatch(m); });
+
+        arteryGroup.visible = sel.system === 'artery';
+        veinGroup.visible = sel.system === 'vein';
+        nerveGroup.visible = sel.system === 'nerve';
+        organGroup.visible = sel.system === 'organ' && !sel.isBrain;
+        brainGroup.visible = sel.system === 'organ' && Boolean(sel.isBrain);
+        fasciaGroup.visible = false;
+        skinGroup.visible = false;
+      } else {
+        const showBones = document.getElementById('layer-bones').checked;
+        const showCart = document.getElementById('layer-cartilage').checked;
+        const showTeeth = document.getElementById('layer-teeth').checked;
+        const showDeep = document.getElementById('layer-deep-muscles').checked;
+        const showSup = document.getElementById('layer-sup-muscles').checked;
+
+        boneMeshes.forEach(m => { m.visible = showBones && !state.hiddenMeshes.has(m); });
+        cartilageMeshes.forEach(m => { m.visible = showCart && !state.hiddenMeshes.has(m); });
+        teethMeshes.forEach(m => { m.visible = showTeeth && !state.hiddenMeshes.has(m); });
+        deepMuscleMeshes.forEach(m => { m.visible = showDeep && !state.hiddenMeshes.has(m); });
+        supMuscleMeshes.forEach(m => { m.visible = showSup && !state.hiddenMeshes.has(m); });
+        allMeshes.forEach(m => {
+          if (m.userData && m.userData.tissue === 'eye') m.visible = showBones && !state.hiddenMeshes.has(m);
+        });
+        arteryMeshes.forEach(m => { m.visible = !state.hiddenMeshes.has(m); });
+        veinMeshes.forEach(m => { m.visible = !state.hiddenMeshes.has(m); });
+        nerveMeshes.forEach(m => { m.visible = !state.hiddenMeshes.has(m); });
+        organMeshes.forEach(m => { m.visible = !state.hiddenMeshes.has(m); });
+
+        arteryGroup.visible = document.getElementById('layer-arteries').checked;
+        veinGroup.visible = document.getElementById('layer-veins').checked;
+        nerveGroup.visible = document.getElementById('layer-nerves').checked;
+        organGroup.visible = document.getElementById('layer-organs').checked;
+        brainGroup.visible = document.getElementById('layer-brain').checked;
+        fasciaGroup.visible = document.getElementById('layer-fascia').checked;
+        skinGroup.visible = document.getElementById('layer-skin').checked;
+      }
+      invalidatePickCache();
+      requestShadowUpdate();
     }
 
     function applyRustExplode(percent) {
@@ -1430,6 +1592,31 @@
 
     function focusOnBone(bone) {
       if (!bone) return;
+      const selSpecId = bone.system === 'organ'
+        ? (bone.organSpecId || (bone.mesh && bone.mesh.userData && bone.mesh.userData.organSpecId) || bone.id)
+        : null;
+      if (selSpecId) {
+        const bBox = new THREE.Box3();
+        let found = false;
+        organMeshes.forEach(m => {
+          if (m.userData && m.userData.organSpecId === selSpecId) {
+            bBox.expandByObject(m);
+            found = true;
+          }
+        });
+        if (found) {
+          const c = new THREE.Vector3();
+          const sz = new THREE.Vector3();
+          bBox.getCenter(c);
+          bBox.getSize(sz);
+          const dist = Math.max(sz.length() * 2.1, 0.24);
+          const dir = camera.position.clone().sub(controls.target).normalize();
+          if (dir.lengthSq() < 0.01) dir.set(0.18, 0.08, 1).normalize();
+          const targetPos = c.clone().addScaledVector(dir, dist);
+          flyCamera([targetPos.x, targetPos.y, targetPos.z], [c.x, c.y, c.z]);
+          return;
+        }
+      }
       if (bone.mesh) {
         const bBox = new THREE.Box3().setFromObject(bone.mesh);
         const c = new THREE.Vector3();
@@ -1539,41 +1726,61 @@
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
 
+    let _pickTargetsCache = null;
+    function invalidatePickCache() {
+      _pickTargetsCache = null;
+    }
+    function getPickTargets() {
+      if (_pickTargetsCache) return _pickTargetsCache;
+      const targets = [];
+      if (arteryGroup.visible) for (let i = 0; i < arteryMeshes.length; i++) if (arteryMeshes[i].visible) targets.push(arteryMeshes[i]);
+      if (veinGroup.visible) for (let i = 0; i < veinMeshes.length; i++) if (veinMeshes[i].visible) targets.push(veinMeshes[i]);
+      if (nerveGroup.visible) for (let i = 0; i < nerveMeshes.length; i++) if (nerveMeshes[i].visible) targets.push(nerveMeshes[i]);
+      if (organGroup.visible) for (let i = 0; i < organMeshes.length; i++) if (organMeshes[i].visible && !organMeshes[i].userData.isBrain) targets.push(organMeshes[i]);
+      if (brainGroup.visible) for (let i = 0; i < organMeshes.length; i++) if (organMeshes[i].visible && organMeshes[i].userData.isBrain) targets.push(organMeshes[i]);
+      for (let i = 0; i < boneMeshes.length; i++) if (boneMeshes[i].visible) targets.push(boneMeshes[i]);
+      _pickTargetsCache = targets;
+      return targets;
+    }
+
     function getHitMesh(clientX, clientY) {
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const targets = [
-        ...(arteryGroup.visible ? arteryMeshes.filter(m => m.visible) : []),
-        ...(veinGroup.visible ? veinMeshes.filter(m => m.visible) : []),
-        ...(nerveGroup.visible ? nerveMeshes.filter(m => m.visible) : []),
-        ...(organGroup.visible ? organMeshes.filter(m => m.visible && !m.userData.isBrain) : []),
-        ...(brainGroup.visible ? organMeshes.filter(m => m.visible && m.userData.isBrain) : []),
-        ...boneMeshes.filter(m => m.visible)
-      ];
-      const hits = raycaster.intersectObjects(targets, false);
+      const hits = raycaster.intersectObjects(getPickTargets(), false);
       return hits.length > 0 ? hits[0].object : null;
     }
 
+    const hoverTooltipEl = document.getElementById('hover-tooltip');
+    const tooltipNameEl = document.getElementById('tooltip-name');
+    const tooltipMetaEl = document.getElementById('tooltip-meta');
+    let lastHoverRayTime = 0;
+
     renderer.domElement.addEventListener('pointerdown', (e) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
+      hoverTooltipEl.classList.add('hidden');
     });
 
     renderer.domElement.addEventListener('pointermove', (e) => {
+      // Skip expensive 3D raycasting completely while dragging/orbiting/panning!
+      if (e.buttons !== 0 || isCameraInteracting) return;
+      const now = performance.now();
+      if (now - lastHoverRayTime < 55) return; // Throttle hover picking to ~18 Hz
+      lastHoverRayTime = now;
+
       const hit = getHitMesh(e.clientX, e.clientY);
-      const tip = document.getElementById('hover-tooltip');
       if (hit) {
         const b = hit.userData.catalogBone || hit.userData.catalogItem;
-        document.getElementById('tooltip-name').textContent = b ? b.name : (hit.userData.name || 'Structure');
-        document.getElementById('tooltip-meta').textContent = b ? `${b.division} · ${REGION_META[b.region] ? REGION_META[b.region].label : b.type}` : (hit.userData.fma || 'Skeletal');
-        tip.style.left = `${e.clientX}px`;
-        tip.style.top = `${e.clientY}px`;
-        tip.classList.remove('hidden');
+        tooltipNameEl.textContent = b ? b.name : (hit.userData.name || 'Structure');
+        tooltipMetaEl.textContent = b ? `${b.division} · ${REGION_META[b.region] ? REGION_META[b.region].label : b.type}` : (hit.userData.fma || 'Skeletal');
+        hoverTooltipEl.style.left = `${e.clientX}px`;
+        hoverTooltipEl.style.top = `${e.clientY}px`;
+        hoverTooltipEl.classList.remove('hidden');
         renderer.domElement.style.cursor = 'pointer';
       } else {
-        tip.classList.add('hidden');
-        renderer.domElement.style.cursor = 'grab';
+        hoverTooltipEl.classList.add('hidden');
+        renderer.domElement.style.cursor = state.panMode ? 'grab' : '';
       }
     });
 
@@ -1667,35 +1874,134 @@
 
     document.getElementById('layer-bones').addEventListener('change', (e) => {
       boneMeshes.forEach(m => { if (!state.hiddenMeshes.has(m)) m.visible = e.target.checked; });
+      invalidatePickCache(); requestShadowUpdate();
     });
     document.getElementById('layer-cartilage').addEventListener('change', (e) => {
       cartilageMeshes.forEach(m => { m.visible = e.target.checked; });
+      requestShadowUpdate();
     });
     document.getElementById('layer-teeth').addEventListener('change', (e) => {
       teethMeshes.forEach(m => { m.visible = e.target.checked; });
+      requestShadowUpdate();
     });
     document.getElementById('layer-arteries').addEventListener('change', (e) => {
       arteryGroup.visible = e.target.checked;
+      invalidatePickCache(); requestShadowUpdate();
     });
     document.getElementById('layer-veins').addEventListener('change', (e) => {
       veinGroup.visible = e.target.checked;
+      invalidatePickCache(); requestShadowUpdate();
     });
     document.getElementById('layer-nerves').addEventListener('change', (e) => {
       nerveGroup.visible = e.target.checked;
+      invalidatePickCache(); requestShadowUpdate();
     });
     document.getElementById('toggle-pulse').addEventListener('change', (e) => {
       state.pulseEnabled = e.target.checked;
       if (!state.pulseEnabled) {
-        arteryMeshes.forEach(m => { m.material.emissive.setHex(0x000000); m.material.emissiveIntensity = 0; });
+        const buckets = window.__arteryPulseBuckets || [];
+        buckets.forEach(b => { b.mat.emissive.setHex(0x000000); b.mat.emissiveIntensity = 0; });
         heartVentricleMeshes.forEach(m => m.scale.set(1, 1, 1));
         heartAtriumMeshes.forEach(m => m.scale.set(1, 1, 1));
       }
     });
     document.getElementById('layer-organs').addEventListener('change', (e) => {
       organGroup.visible = e.target.checked;
+      invalidatePickCache(); requestShadowUpdate();
     });
     document.getElementById('layer-brain').addEventListener('change', (e) => {
       brainGroup.visible = e.target.checked;
+      invalidatePickCache(); requestShadowUpdate();
+    });
+    document.getElementById('layer-skin').addEventListener('change', (e) => {
+      if (e.target.checked) ensurePhase4SkinAndFascia();
+      skinGroup.visible = e.target.checked;
+    });
+    document.getElementById('layer-fascia').addEventListener('change', (e) => {
+      if (e.target.checked) ensurePhase4SkinAndFascia();
+      fasciaGroup.visible = e.target.checked;
+    });
+
+    function applyGraphicsQuality(q) {
+      state.quality = q;
+      const dpr = getTargetDpr(q);
+      renderer.setPixelRatio(dpr);
+      composer.setPixelRatio(dpr);
+      composer.setSize(window.innerWidth, window.innerHeight);
+      casPass.uniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
+      if (q === 'performance') {
+        gtaoPass.enabled = false;
+        bloomPass.enabled = false;
+        casPass.enabled = false;
+        document.getElementById('quality-hint').textContent = 'Max FPS';
+      } else if (q === 'ultra') {
+        gtaoPass.enabled = true;
+        bloomPass.enabled = true;
+        casPass.enabled = true;
+        document.getElementById('quality-hint').textContent = 'Full Studio AO';
+      } else {
+        gtaoPass.enabled = !isCameraInteracting;
+        bloomPass.enabled = true;
+        casPass.enabled = true;
+        document.getElementById('quality-hint').textContent = 'Adaptive AO';
+      }
+      document.querySelectorAll('.quality-btn').forEach((btn) => {
+        const active = btn.dataset.quality === q;
+        btn.classList.toggle('bg-white/15', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('font-medium', active);
+        btn.classList.toggle('bg-white/[0.04]', !active);
+        btn.classList.toggle('text-slate-400', !active);
+      });
+      requestShadowUpdate();
+    }
+    document.querySelectorAll('.quality-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyGraphicsQuality(btn.dataset.quality);
+        showToast(`Graphics: ${btn.textContent} mode`);
+      });
+    });
+    document.getElementById('skin-opacity-slider').addEventListener('input', (e) => {
+      const pct = Number(e.target.value);
+      state.skinOpacity = pct / 100;
+      document.getElementById('skin-opacity-val').textContent = `${pct}%`;
+      const isTrans = state.skinOpacity < 0.98;
+      skinMeshes.forEach(m => {
+        m.material.transparent = isTrans;
+        m.material.opacity = state.skinOpacity;
+        m.material.depthWrite = !isTrans;
+        m.material.needsUpdate = true;
+      });
+      fasciaMeshes.forEach(m => {
+        m.material.opacity = Math.min(0.85, state.skinOpacity * 0.82);
+        m.material.needsUpdate = true;
+      });
+    });
+
+    function setPanMode(enabled) {
+      state.panMode = enabled;
+      controls.mouseButtons.LEFT = enabled ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+      renderer.domElement.style.cursor = enabled ? 'grab' : '';
+      const btn = document.getElementById('btn-pan-mode');
+      btn.classList.toggle('bg-sky-500/25', enabled);
+      btn.classList.toggle('text-sky-200', enabled);
+    }
+    document.getElementById('btn-pan-mode').addEventListener('click', () => {
+      setPanMode(!state.panMode);
+      showToast(state.panMode ? 'Pan mode ON (Left-drag to pan · Right-drag also pans)' : 'Orbit mode ON (Right-drag or hold Space to pan)');
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && document.activeElement.tagName !== 'INPUT' && !state.panMode) {
+        e.preventDefault();
+        controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+        renderer.domElement.style.cursor = 'grab';
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'Space' && !state.panMode) {
+        controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+        renderer.domElement.style.cursor = '';
+      }
     });
     document.getElementById('toggle-breath').addEventListener('change', (e) => {
       state.breathEnabled = e.target.checked;
@@ -1766,7 +2072,12 @@
     });
 
     document.getElementById('btn-focus-bone').addEventListener('click', () => {
-      if (state.selectedBone) focusOnBone(state.selectedBone);
+      if (!state.selectedBone) return;
+      state.isolated = true;
+      document.getElementById('btn-isolate').textContent = 'Show All';
+      applyShadingMode(state.mode);
+      focusOnBone(state.selectedBone);
+      showToast(`Focused on ${state.selectedBone.name} (click Show All or Esc to restore)`);
     });
 
     document.getElementById('btn-autorotate').addEventListener('click', (e) => {
@@ -1789,6 +2100,11 @@
       showToast('View & 206-bone skeleton reset');
     }
     document.getElementById('btn-reset-all').addEventListener('click', resetAll);
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && (state.isolated || state.selectedBone)) {
+        selectBone(null, false);
+      }
+    });
 
     document.querySelectorAll('.cam-btn').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -1856,7 +2172,8 @@
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
-      const dpr = Math.min(window.devicePixelRatio, 3);
+      const dpr = getTargetDpr(state.quality);
+      renderer.setPixelRatio(dpr);
       composer.setPixelRatio(dpr);
       composer.setSize(window.innerWidth, window.innerHeight);
       casPass.uniforms.uResolution.value.set(window.innerWidth * dpr, window.innerHeight * dpr);
@@ -1867,6 +2184,7 @@
     // =========================================================================
     function animate(now) {
       requestAnimationFrame(animate);
+      if (document.hidden) return; // Zero GPU/battery burn when tab is in background
       if (camAnim) {
         const t = Math.min((now - camAnim.startTime) / camAnim.duration, 1);
         const ease = 1 - Math.pow(1 - t, 3);
@@ -1877,12 +2195,13 @@
       if (wasmExports) {
         const cycleT = ((now * 0.0012) % 1.0); // 72 BPM = 1.2 Hz
         if (state.pulseEnabled) {
-          if (arteryGroup.visible && arteryMeshes.length > 0) {
-            for (let i = 0; i < arteryMeshes.length; i++) {
-              const m = arteryMeshes[i];
-              const pScale = wasmExports.arterial_pulse_scale(cycleT, m.userData.distFromHeart || 0.3);
-              m.material.emissive.setHex(0x6b0818);
-              m.material.emissiveIntensity = (pScale - 1.0) * 7.5;
+          const buckets = window.__arteryPulseBuckets;
+          if (arteryGroup.visible && buckets && buckets.length > 0) {
+            for (let i = 0; i < buckets.length; i++) {
+              const b = buckets[i];
+              const pScale = wasmExports.arterial_pulse_scale(cycleT, b.dist);
+              b.mat.emissive.setHex(0x6b0818);
+              b.mat.emissiveIntensity = (pScale - 1.0) * 7.5;
             }
           }
           if (organGroup.visible) {

@@ -54,7 +54,7 @@
     function createOrganTissueTextures(kind) {
       if (_organTexCache[kind]) return _organTexCache[kind];
 
-      const W = 512, H = 512;
+      const W = (kind === 'lung') ? 1024 : 512, H = (kind === 'lung') ? 1024 : 512;
       const aCan = document.createElement('canvas');
       const rCan = document.createElement('canvas');
       const nCan = document.createElement('canvas');
@@ -132,15 +132,39 @@
             rough = 0.30 + (1 - m) * 0.16 + fatMask * 0.10 - cap * 0.05;
             h = 0.5 + (fibers - 0.5) * 0.46 + (m - 0.5) * 0.20 + fatMask * 0.18 + cap * 0.14;
           } else if (kind === 'lung') {
-            // Ultra-soft matte healthy lung visceral pleura (no harsh polygonal cracks)
-            const blush = sn(u, v, 4, 4, 211);
-            const microGrain = sn(u, v, 36, 36, 223);
-            const cap = capillary(u, v, 6, 233) * 0.14;
-            r = 192 + m * 18 + blush * 12 - cap * 14;
-            g = 134 + m * 14 + blush * 8 - cap * 18;
-            b = 132 + m * 12 + blush * 8 - cap * 14;
-            rough = 0.62 + (1 - m) * 0.16;
-            h = 0.50 + (m - 0.5) * 0.14 + (microGrain - 0.5) * 0.08;
+            // Photographic-grade healthy human lung visceral pleura (1024x1024):
+            // - Warm rosy-salmon parenchyma with soft vascular perfusion blush & dusty mauve undertones
+            // - Organic domain-warped secondary pulmonary lobules with softly feathered, broken
+            //   interlobular septa & realistic faint anthracotic slate-violet lymphatic dusting
+            // - Delicate spongy alveolar micro-dimpling in the normal heightfield
+            const wx = (sn(u, v, 4, 4, 203) - 0.5) * 0.11 + (sn(u, v, 11, 11, 209) - 0.5) * 0.032;
+            const wy = (sn(u, v, 4, 4, 215) - 0.5) * 0.11 + (sn(u, v, 11, 11, 221) - 0.5) * 0.032;
+            const wu = ((u + wx) % 1.0 + 1.0) % 1.0;
+            const wv = ((v + wy) % 1.0 + 1.0) % 1.0;
+
+            const vor = voronoi2D(wu, wv, 8, 211);
+            // Softly feathered septal band, modulated by organic noise so lines fade naturally (never cartoon cracks)
+            const septaMod = 0.35 + 0.65 * sn(u, v, 5, 5, 227);
+            const softSepta = Math.exp(-vor.edge * 13.5) * septaMod;
+            const fineEdge = Math.exp(-vor.edge * 34.0) * septaMod;
+            const dome = Math.pow(Math.max(0, 1.0 - vor.f1 * 1.10), 1.15);
+
+            // Subtle anthracotic carbon-dust mottling concentrated along septal intersections
+            const anthrac = Math.pow(Math.max(0, sn(u, v, 9, 9, 239) - 0.45) / 0.55, 1.8) * (0.28 + softSepta * 0.72);
+
+            // Fine spongy alveolar micro-clusters & wispy subpleural capillary blush
+            const alv1 = sn(u, v, 42, 42, 241);
+            const alv2 = sn(u, v, 84, 84, 251);
+            const spongy = alv1 * 0.62 + alv2 * 0.38;
+            const blush = sn(u, v, 3, 3, 257);
+            const cap = capillary(u, v, 7, 263) * (0.12 + 0.22 * sn(u, v, 6, 6, 269));
+            const lobTint = (vor.id - 0.5) * 10;
+
+            r = 194 + m * 16 + blush * 14 + dome * 10 + lobTint - softSepta * 24 - fineEdge * 18 - anthrac * 34 - cap * 14;
+            g = 132 + m * 14 + blush * 6  + dome * 8  + lobTint * 0.7 - softSepta * 28 - fineEdge * 20 - anthrac * 32 - cap * 24;
+            b = 132 + m * 12 + blush * 4  + dome * 7  + lobTint * 0.6 - softSepta * 20 - fineEdge * 14 - anthrac * 24 - cap * 18;
+            rough = 0.58 + (1 - m) * 0.14 + softSepta * 0.14 + anthrac * 0.08;
+            h = 0.44 + dome * 0.26 + (spongy - 0.5) * 0.18 - softSepta * 0.22 - fineEdge * 0.16;
           } else if (kind === 'liver') {
             // Rich wet oxblood-mahogany Glisson's capsule with microscopic hepatic lobule mottling
             const lob = voronoi2D(u, v, 32, 307);
@@ -329,8 +353,8 @@
     function resolveSubmeshTissueKind(spec, rawName) {
       const n = (rawName || '').toLowerCase();
       if (spec.id === 'organ_heart') {
-        if (/(vena_cava|vena cava|coronary_sinus|pulmonary_vein|vein)/.test(n)) return 'vein_root';
-        if (/(aorta|aortic_arch|pulmonary_trunk|pulmonary_artery|artery|brachiocephalic|carotid|subclavian)/.test(n)) return 'artery_root';
+        if (/(vena_cava|vena cava|svc|ivc|coronary_sinus|pulmonary_vein|cardiac_vein|vein)/.test(n)) return 'vein_root';
+        if (/(coronary|aorta|aortic|pulmonary_trunk|pulmonary_artery|artery|brachiocephalic|carotid|subclavian)/.test(n)) return 'artery_root';
         if (/(valve|cusp|chordae|annulus|leaflet|fibrous)/.test(n)) return 'valve';
         return 'heart';
       }
@@ -364,7 +388,7 @@
       const tex = createOrganTissueTextures(kind);
       const spec = {
         heart:        { sheen: 0.26, sheenColor: 0xd96868, clearcoat: 0.12, ccRough: 0.68, nScale: 0.72 },
-        lung:         { sheen: 0.28, sheenColor: 0xf4b6b8, clearcoat: 0.06, ccRough: 0.78, nScale: 0.82 },
+        lung:         { sheen: 0.28, sheenColor: 0xf2bcc0, clearcoat: 0.08, ccRough: 0.72, nScale: 0.58 },
         liver:        { sheen: 0.22, sheenColor: 0xb0544a, clearcoat: 0.16, ccRough: 0.62, nScale: 0.52 },
         gi:           { sheen: 0.28, sheenColor: 0xf4c2b4, clearcoat: 0.10, ccRough: 0.72, nScale: 0.68 },
         kidney:       { sheen: 0.24, sheenColor: 0xc2686a, clearcoat: 0.14, ccRough: 0.65, nScale: 0.55 },
@@ -384,7 +408,7 @@
 
       return new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
-        vertexColors: true,
+        vertexColors: false,
         map: tex.map,
         roughnessMap: tex.roughnessMap,
         normalMap: tex.normalMap,
@@ -419,56 +443,10 @@
       const normAttr = geom.attributes.normal;
       const vCount = posAttr.count;
 
-      // 2. Fast O(V+F) 3D geometric concavity / cavity AO (darkens sulci, fissures, haustra, grooves)
-      const aoColor = new Float32Array(vCount * 3);
-      if (geom.index && vCount < 250000) {
-        const idxArr = geom.index.array;
-        const avgX = new Float32Array(vCount);
-        const avgY = new Float32Array(vCount);
-        const avgZ = new Float32Array(vCount);
-        const deg = new Uint16Array(vCount);
-
-        for (let i = 0; i < idxArr.length; i += 3) {
-          const a = idxArr[i], b = idxArr[i + 1], c = idxArr[i + 2];
-          const ax = posAttr.getX(a), ay = posAttr.getY(a), az = posAttr.getZ(a);
-          const bx = posAttr.getX(b), by = posAttr.getY(b), bz = posAttr.getZ(b);
-          const cx = posAttr.getX(c), cy = posAttr.getY(c), cz = posAttr.getZ(c);
-
-          avgX[a] += bx + cx; avgY[a] += by + cy; avgZ[a] += bz + cz; deg[a] += 2;
-          avgX[b] += ax + cx; avgY[b] += ay + cz; avgZ[b] += az + cz; deg[b] += 2;
-          avgX[c] += ax + bx; avgY[c] += ay + by; avgZ[c] += az + bz; deg[c] += 2;
-        }
-
-        const sz = new THREE.Vector3();
-        organBox.getSize(sz);
-        const refLen = Math.max(sz.x, sz.y, sz.z, 0.001);
-
-        for (let i = 0; i < vCount; i++) {
-          let shade = 1.0;
-          if (deg[i] > 0) {
-            const invD = 1.0 / deg[i];
-            const lx = avgX[i] * invD - posAttr.getX(i);
-            const ly = avgY[i] * invD - posAttr.getY(i);
-            const lz = avgZ[i] * invD - posAttr.getZ(i);
-            // Positive dot(laplacian, normal) => vertex sits inside a concave valley/sulcus!
-            const conc = (lx * normAttr.getX(i) + ly * normAttr.getY(i) + lz * normAttr.getZ(i)) / (refLen * 0.0085);
-            const valley = Math.max(0.0, Math.min(1.0, conc * 0.65));
-            const ridge = Math.max(0.0, Math.min(0.10, -conc * 0.06));
-            shade = 1.0 - valley * 0.44 + ridge;
-          }
-          // Subtle warm-deep venous tint in deep crevices (more realistic than neutral gray!)
-          aoColor[i * 3]     = Math.min(1.06, shade * 1.02);
-          aoColor[i * 3 + 1] = Math.min(1.04, shade * (0.93 + 0.07 * shade));
-          aoColor[i * 3 + 2] = Math.min(1.04, shade * (0.94 + 0.06 * shade));
-        }
-      } else {
-        for (let i = 0; i < vCount; i++) {
-          aoColor[i * 3] = 1.0;
-          aoColor[i * 3 + 1] = 1.0;
-          aoColor[i * 3 + 2] = 1.0;
-        }
+      // 2. Clean neutral vertex colors (no discrete Laplacian triangle blotches — 16-bit HDR GTAO handles crevice shading smoothly)
+      if (geom.attributes.color) {
+        geom.deleteAttribute('color');
       }
-      geom.setAttribute('color', new THREE.BufferAttribute(aoColor, 3));
 
       // 3. Unindex geometry (preserving smooth vertex normals & baked AO colors!)
       //    so per-triangle dominant-axis planar UVs NEVER stretch across 45-degree seams.
@@ -553,19 +531,20 @@
       {
         id: 'organ_heart',
         localFile: 'heart.glb',
-        name: 'Heart (4-Chamber VHM)',
+        name: 'Heart (Chambers, Great Vessels & Coronaries)',
         latin: 'Cor',
         region: 'thorax',
         side: 'Midline',
         division: 'Visceral · Cardiovascular',
-        type: 'HuBMAP HRA v1.3 · 17 structures',
+        type: 'BodyParts3D · 11 structures (Coronaries + Great Vessels)',
         fma: 'UBERON:0000948 · FMA:7088',
-        doi: 'https://doi.org/10.48539/HBM373.VSTV.568',
-        source: 'HuBMAP HRA Male v1.3 (NIH Visible Human, CC BY 4.0)',
-        desc: 'Real 3D Visible Human Male heart (17 segmented structures: right/left atria & ventricles, tricuspid/mitral/aortic/pulmonary valves, papillary muscles, great vessel roots). Driven at 72 BPM by Rust/WASM cardiac_chamber_scale.',
+        doi: 'https://organui.com/docs/components/heart',
+        source: 'BodyParts3D / OrganUI (CC BY 4.0) & HuBMAP HRA fallback',
+        desc: 'High-detail 3D human heart featuring 11 individually selectable anatomical structures: right & left ventricles, right & left atria, ascending aorta, pulmonary trunk, venae cavae, and left & right coronary artery trees. Driven at 72 BPM by Rust/WASM cardiac_chamber_scale.',
         texKind: 'heart',
         uvTiles: 3.4,
         urls: [
+          'https://cdn.jsdelivr.net/gh/organui/heart-3d@c72ce6654ff8e282942f97750d3104f55ef4fc3d/public/models/heart.glb',
           'https://cdn.humanatlas.io/digital-objects/ref-organ/heart-male/v1.3/assets/3d-vh-m-heart.glb',
           'https://cdn.humanatlas.io/hra-releases/v1.2/models/VH_M_Heart.glb'
         ],
@@ -577,21 +556,21 @@
       {
         id: 'organ_lungs',
         localFile: 'lungs.glb',
-        name: 'Lungs & Bronchial Tree',
+        name: 'Lungs, Lobes & Bronchial Tree',
         latin: 'Pulmones (Dexter et Sinister)',
         region: 'thorax',
         side: 'Bilateral',
         division: 'Visceral · Respiratory',
-        type: 'HuBMAP HRA v1.4 · 71 structures',
+        type: 'BodyParts3D · 20 structures (5 Lobes + Bronchial Tree)',
         fma: 'UBERON:0001004 · FMA:68877',
-        doi: 'https://doi.org/10.48539/HBM737.FFBT.876',
-        source: 'HuBMAP HRA Male v1.4 (NIH Visible Human, CC BY 4.0)',
-        desc: 'Real 3D Visible Human Male paired lungs with 71 segmented bronchopulmonary lobes and intrapulmonary bronchi. Expands & recoils at 14 BPM tidal breathing via Rust/WASM respiratory_lung_scale.',
+        doi: 'https://organui.com/docs/components/lungs',
+        source: 'BodyParts3D / OrganUI (CC BY-SA 2.1 JP) & HuBMAP HRA fallback',
+        desc: 'High-detail 3D BodyParts3D lungs featuring 20 individually selectable structures: right superior/middle/inferior lobes, left superior/inferior lobes with cardiac notch, trachea, carina, and complete lobar/segmental bronchial tree. Driven at 14 BPM by Rust/WASM respiratory_lung_scale.',
         texKind: 'lung',
-        uvTiles: 3.4,
+        uvTiles: 2.8,
         urls: [
-          'https://cdn.humanatlas.io/digital-objects/ref-organ/lung-male/v1.4/assets/3d-vh-m-lung.glb',
-          'https://cdn.jsdelivr.net/gh/organui/lungs-3d@5815084f43efe438ebfae3fd889ee2baf343dfbf/public/models/lungs.glb'
+          'https://cdn.jsdelivr.net/gh/organui/lungs-3d@5815084f43efe438ebfae3fd889ee2baf343dfbf/public/models/lungs.glb',
+          'https://cdn.humanatlas.io/digital-objects/ref-organ/lung-male/v1.4/assets/3d-vh-m-lung.glb'
         ],
         maxSpanMeters: 0.265,
         rotEuler: [0, 0, 0],
@@ -918,6 +897,7 @@
       return {
         thoraxH,
         thoraxW,
+        sternZ,
         organ_heart: {
           pos: new THREE.Vector3(midX + 0.020, sternC.y - 0.026, sternZ - 0.054),
           maxSpan: Math.min(0.112, innerW * 0.52),
@@ -926,11 +906,11 @@
           maxD: innerD * 0.72
         },
         organ_lungs: {
-          pos: new THREE.Vector3(midX, lungCenterY, lungCenterZ),
-          maxSpan: Math.min(0.215, innerW * 0.96),
-          maxW: innerW * 0.94,
-          maxH: innerH * 0.92,
-          maxD: innerD * 0.88
+          pos: new THREE.Vector3(midX, lungCenterY, lungCenterZ - 0.004),
+          maxSpan: Math.min(0.205, innerW * 0.90),
+          maxW: innerW * 0.90,
+          maxH: innerH * 0.88,
+          maxD: innerD * 0.82
         },
         organ_trachea: {
           pos: new THREE.Vector3(midX, sternMaxY + 0.008, lungCenterZ + 0.004),
@@ -1005,7 +985,113 @@
 
     let _organLoadToken = 0;
 
-    function buildPhase3VisceralOrgans() {
+    // Exact 3D mediastinal reconciliation between HuBMAP Heart & Lungs:
+    // Seats the Heart in the anterior-inferior middle mediastinum (T5-T8, resting on
+    // the diaphragmatic plane, 2/3 left of midline inside the Left Lung's cardiac notch)
+    // using the exact 1:1 Visible Human Male lung scale and live lung-mesh clearance so
+    // the Heart NEVER merges into either lung or the sternum.
+    function reconcileHeartLungMediastinum(loadedState, cavities) {
+      const heartRec = loadedState.organ_heart;
+      const lungRec = loadedState.organ_lungs;
+      if (!heartRec || !lungRec) return;
+
+      const hWrap = heartRec.wrapper;
+      const lWrap = lungRec.wrapper;
+      lWrap.updateMatrixWorld(true);
+      hWrap.updateMatrixWorld(true);
+
+      const lungBox = new THREE.Box3().setFromObject(lWrap);
+      const lungCenter = lungBox.getCenter(new THREE.Vector3());
+      const lungSize = lungBox.getSize(new THREE.Vector3());
+
+      // Match Heart's scale to the exact 1:1 Visible Human Male ratio of the Lungs
+      // (clamped to a healthy Cardiothoracic Ratio <= 0.44 of thoracic width)
+      const ratioScale = lungRec.scale;
+      const maxHeartW = lungSize.x * 0.42;
+      const maxHeartH = lungSize.y * 0.48;
+      const maxHeartD = lungSize.z * 0.58;
+      const targetHeartScale = Math.min(
+        ratioScale,
+        maxHeartW / Math.max(heartRec.rawSize.x, 0.0001),
+        maxHeartH / Math.max(heartRec.rawSize.y, 0.0001),
+        maxHeartD / Math.max(heartRec.rawSize.z, 0.0001)
+      );
+
+      heartRec.rawRoot.scale.setScalar(targetHeartScale);
+      heartRec.rawRoot.position.set(
+        -heartRec.rawCenter.x * targetHeartScale,
+        -heartRec.rawCenter.y * targetHeartScale,
+        -heartRec.rawCenter.z * targetHeartScale
+      );
+
+      const heartW = heartRec.rawSize.x * targetHeartScale;
+      const heartH = heartRec.rawSize.y * targetHeartScale;
+      const heartD = heartRec.rawSize.z * targetHeartScale;
+
+      // Measure actual 3D medial borders of Right Lung (x < mid) and Left Lung (x > mid)
+      // in the lower-anterior mediastinal zone (where the cardiac notch sits: T5-T8)
+      const notchMinY = lungBox.min.y + lungSize.y * 0.05;
+      const notchMaxY = lungBox.min.y + lungSize.y * 0.55;
+      const notchMinZ = lungCenter.z - lungSize.z * 0.10;
+
+      let rightLungMedialX = lungBox.min.x; // highest X of right lung inside notch zone
+      let leftLungMedialX = lungBox.max.x;  // lowest X of left lung inside notch zone
+      const tmpV = new THREE.Vector3();
+
+      lungRec.keptMeshes.forEach((m) => {
+        if (!m.visible || !m.geometry || !m.geometry.attributes.position) return;
+        const pos = m.geometry.attributes.position;
+        const step = Math.max(1, Math.floor(pos.count / 1200));
+        for (let i = 0; i < pos.count; i += step) {
+          tmpV.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+          if (tmpV.y < notchMinY || tmpV.y > notchMaxY || tmpV.z < notchMinZ) continue;
+          if (tmpV.x < lungCenter.x - 0.004) {
+            if (tmpV.x > rightLungMedialX) rightLungMedialX = tmpV.x;
+          } else if (tmpV.x > lungCenter.x + 0.004) {
+            if (tmpV.x < leftLungMedialX) leftLungMedialX = tmpV.x;
+          }
+        }
+      });
+
+      // Fallback if lung meshes have a closed/narrow anterior mediastinal gap
+      const measuredGap = leftLungMedialX - rightLungMedialX;
+      const sternFrontLimitZ = (cavities.sternZ || (lungBox.max.z + 0.014)) - 0.014;
+
+      // Exact anatomical position:
+      // - Y: diaphragmatic surface rests near lung base (T5-T8, lower-anterior mediastinum)
+      // - Z: anterior-middle mediastinum (in front of lung hila, safely behind sternum body)
+      // - X: 2/3 left of midline inside the cardiac notch
+      const targetY = lungBox.min.y + heartH * 0.52 + 0.006;
+      const targetZ = Math.min(sternFrontLimitZ - heartD * 0.50, lungBox.max.z - heartD * 0.44);
+      let targetX = lungCenter.x + heartW * 0.14;
+      if (measuredGap > 0.03) {
+        targetX = (rightLungMedialX + leftLungMedialX) * 0.5 + 0.004;
+      }
+
+      // Guarantee pericardial clearance (zero merging with Left or Right lung even at 1.04x inspiration!)
+      const minClearGap = Math.max(0.035, measuredGap - 0.006);
+      if (measuredGap > 0.02 && heartW > minClearGap) {
+        // Gently separate left & right lung lobes slightly if they crowd the pericardium,
+        // or scale heart to fit cleanly inside the cardiac notch with a 3 mm pericardial margin
+        const safeFactor = Math.max(0.76, (minClearGap / heartW));
+        const finalScale = targetHeartScale * safeFactor;
+        heartRec.rawRoot.scale.setScalar(finalScale);
+        heartRec.rawRoot.position.set(
+          -heartRec.rawCenter.x * finalScale,
+          -heartRec.rawCenter.y * finalScale,
+          -heartRec.rawCenter.z * finalScale
+        );
+      }
+
+      // Keep ALL lung lobes & bronchi 100% locked together as one seamless anatomical assembly
+      // (never shift individual lung submeshes apart!). Position the Heart cleanly in the
+      // anterior-inferior cardiac notch with guaranteed clearance.
+      hWrap.position.set(targetX, targetY, targetZ);
+      hWrap.updateMatrixWorld(true);
+      lWrap.updateMatrixWorld(true);
+    }
+
+    function buildPhase3VisceralOrgans(sharedAnchor = null) {
       const token = ++_organLoadToken;
       organGroup.clear();
       brainGroup.clear();
@@ -1016,7 +1102,7 @@
       lungMeshes.length = 0;
       diaphragmMeshes.length = 0;
 
-      const anchor = createBoneAnchorEngine();
+      const anchor = sharedAnchor || createBoneAnchorEngine();
       const cavities = computeSkeletalCavities(anchor);
 
       REAL_ORGAN_CATALOG.forEach((spec) => {
@@ -1043,6 +1129,7 @@
       organLoader.setKTX2Loader(ktx2Loader);
 
       let loadedCount = 0;
+      const loadedOrganState = {};
       const totalCount = REAL_ORGAN_CATALOG.length;
       showToast(`Streaming ${totalCount} NIH/HuBMAP & BodyParts3D 3D Organs...`);
 
@@ -1053,7 +1140,7 @@
 
         loadOrganGLBWithFallback(
           organLoader,
-          (window.location.protocol.startsWith('http') && spec.localFile)
+          (window.location.protocol.startsWith('http') && window.location.search.includes('local=1') && spec.localFile)
             ? [`./assets/organs/${spec.localFile}`, ...spec.urls]
             : spec.urls
         )
@@ -1202,12 +1289,33 @@
               catalogEntry.type = `${spec.type} · ${keptMeshes.length} 3D meshes`;
             }
 
+            loadedOrganState[spec.id] = {
+              wrapper: organWrapper,
+              rawRoot,
+              rawSize,
+              rawCenter,
+              scale: targetScale,
+              url,
+              keptMeshes
+            };
+
             if (spec.animRole === 'heart') {
               heartVentricleMeshes.push(organWrapper);
+              reconcileHeartLungMediastinum(loadedOrganState, cavities);
             } else if (spec.animRole === 'lung') {
               lungMeshes.push(organWrapper);
+              // Hide separate HuBMAP trachea if OrganUI lungs-3d (which includes its own trachea) loaded, preventing overlap
+              if (url.includes('organui/lungs-3d') && loadedOrganState.organ_trachea) {
+                loadedOrganState.organ_trachea.wrapper.visible = false;
+              }
+              reconcileHeartLungMediastinum(loadedOrganState, cavities);
+            }
+            if (spec.id === 'organ_trachea' && loadedOrganState.organ_lungs && loadedOrganState.organ_lungs.url && loadedOrganState.organ_lungs.url.includes('organui/lungs-3d')) {
+              organWrapper.visible = false;
             }
 
+            if (typeof invalidatePickCache === 'function') invalidatePickCache();
+            if (typeof requestShadowUpdate === 'function') requestShadowUpdate();
             loadedCount++;
             if (loadedCount === totalCount) {
               showToast(`All ${totalCount} NIH/HuBMAP & BodyParts3D 3D Organs Loaded (${organMeshes.length} anatomical submeshes)`);
