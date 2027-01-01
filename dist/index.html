@@ -160,6 +160,16 @@
 
     /* Native-grade Mobile Bottom-Sheet Drawers & Touch Ergonomics (< 768px) */
     @media (max-width: 767px) {
+      .hud-glass {
+        background: rgba(10, 12, 18, 0.80);
+        backdrop-filter: blur(8px) saturate(120%);
+        -webkit-backdrop-filter: blur(8px) saturate(120%);
+      }
+      .hud-panel {
+        background: rgba(10, 12, 18, 0.88);
+        backdrop-filter: blur(10px) saturate(120%);
+        -webkit-backdrop-filter: blur(10px) saturate(120%);
+      }
       #left-drawer, #right-drawer {
         top: auto !important;
         left: 10px !important;
@@ -1052,10 +1062,18 @@
     const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.01, 30);
     camera.position.set(0.25, 1.05, 2.75);
 
-    // antialias: false on base canvas because EffectComposer HalfFloat RT performs MSAA (avoids double MSAA VRAM cost)
-    const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
-    const getTargetDpr = (quality = 'balanced') => Math.min(window.devicePixelRatio || 1, quality === 'performance' ? 1.25 : 2);
-    renderer.setPixelRatio(getTargetDpr('balanced'));
+    const IS_MOBILE = window.matchMedia('(pointer: coarse)').matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    const DEFAULT_QUALITY = IS_MOBILE ? 'performance' : 'balanced';
+
+    // Native antialias on mobile so bypassing EffectComposer stays razor-sharp; off on desktop where HalfFloat RT does MSAA
+    const renderer = new THREE.WebGLRenderer({ antialias: IS_MOBILE, alpha: false, powerPreference: 'high-performance' });
+    const getTargetDpr = (quality = DEFAULT_QUALITY) => {
+      const raw = window.devicePixelRatio || 1;
+      if (quality === 'performance') return Math.min(raw, IS_MOBILE ? 1.35 : 1.25);
+      if (quality === 'balanced') return Math.min(raw, IS_MOBILE ? 1.5 : 1.75);
+      return Math.min(raw, 2);
+    };
+    renderer.setPixelRatio(getTargetDpr(DEFAULT_QUALITY));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1064,10 +1082,16 @@
     renderer.localClippingEnabled = true;
     renderer.shadowMap.autoUpdate = false; // Re-render shadow map ONLY when geometry/layers change (25-40% GPU win)
     renderer.shadowMap.needsUpdate = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.setClearColor(0x06080d, 1);
+
+    let _dirtyFrames = 90;
+    function markRenderDirty(frames = 45) {
+      if (frames > _dirtyFrames) _dirtyFrames = frames;
+    }
     function requestShadowUpdate() {
       renderer.shadowMap.needsUpdate = true;
+      markRenderDirty(12);
     }
     container.appendChild(renderer.domElement);
 
@@ -1106,7 +1130,7 @@
     const keyLight = new THREE.DirectionalLight(0xfff2dc, 2.65);
     keyLight.position.set(2.3, 3.2, 2.5);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1536, 1536);
+    keyLight.shadow.mapSize.set(IS_MOBILE ? 1024 : 1536, IS_MOBILE ? 1024 : 1536);
     keyLight.shadow.camera.near = 0.5;
     keyLight.shadow.camera.far = 9.0;
     keyLight.shadow.camera.left = -1.15;
@@ -1187,10 +1211,10 @@
     // RenderPass -> GTAOPass (Ground-Truth AO) -> Subtle Bloom -> ACES Filmic OutputPass -> CAS 4K Sharpening
     const rt = new THREE.WebGLRenderTarget(window.innerWidth, window.innerHeight, {
       type: THREE.HalfFloatType,
-      samples: 2
+      samples: IS_MOBILE ? 0 : 2
     });
     const composer = new EffectComposer(renderer, rt);
-    composer.setPixelRatio(getTargetDpr('balanced'));
+    composer.setPixelRatio(getTargetDpr(DEFAULT_QUALITY));
     composer.setSize(window.innerWidth, window.innerHeight);
 
     const renderPass = new RenderPass(scene, camera);
@@ -1232,7 +1256,7 @@
     const CASShader = {
       uniforms: {
         tDiffuse: { value: null },
-        uResolution: { value: new THREE.Vector2(window.innerWidth * getTargetDpr('balanced'), window.innerHeight * getTargetDpr('balanced')) },
+        uResolution: { value: new THREE.Vector2(window.innerWidth * getTargetDpr(DEFAULT_QUALITY), window.innerHeight * getTargetDpr(DEFAULT_QUALITY)) },
         uSharpness: { value: 0.55 }
       },
       vertexShader: `
@@ -1380,7 +1404,7 @@
       bumpScale: 1.0,
       boneOpacity: 1.0,
       panMode: false,
-      quality: 'balanced',
+      quality: DEFAULT_QUALITY,
       gtaoUserEnabled: true,
       selectedBone: null,
       isolated: false,
@@ -1582,21 +1606,25 @@
     }
 
     function createBoneMaterial(useVertexColors = true) {
-      const mat = new THREE.MeshPhysicalMaterial({
+      const baseOpts = {
         color: new THREE.Color(0xf3e8d2),
         vertexColors: useVertexColors,
         roughness: 0.84,
         metalness: 0.0,
-        clearcoat: 0.04,
-        clearcoatRoughness: 0.78,
-        sheen: 0.28,
-        sheenRoughness: 0.84,
-        sheenColor: new THREE.Color(0xfde6c4),
         envMapIntensity: 0.66,
         normalMap: rustNormalTexture,
         normalScale: new THREE.Vector2(0.62 * state.bumpScale, 0.62 * state.bumpScale),
         roughnessMap: rustRoughnessTexture
-      });
+      };
+      const mat = IS_MOBILE
+        ? new THREE.MeshStandardMaterial(baseOpts)
+        : new THREE.MeshPhysicalMaterial(Object.assign(baseOpts, {
+            clearcoat: 0.04,
+            clearcoatRoughness: 0.78,
+            sheen: 0.28,
+            sheenRoughness: 0.84,
+            sheenColor: new THREE.Color(0xfde6c4)
+          }));
       mat.customProgramCacheKey = () => useVertexColors ? 'osteology_pbr_vc_v2' : 'osteology_pbr_plain_v2';
       mat.onBeforeCompile = (shader) => {
         shader.uniforms.uRealismMix = boneShaderUniforms.uRealismMix;
@@ -3087,9 +3115,9 @@
     }
 
     function updateHandKinematics(now) {
-      if (updateBodyDemo(now)) return;
+      if (updateBodyDemo(now)) return true;
       const anim = handState.anim;
-      if (!anim) return;
+      if (!anim) return false;
 
       if (anim.type === 'wave') {
         const cycle = ((now - anim.startTime) / 1000) % 8.0;
@@ -3107,7 +3135,7 @@
         applyFullBodyPose();
         requestAnimShadowUpdate(now);
         syncHandUI(false);
-        return;
+        return true;
       }
 
       const rawT = Math.min((now - anim.startTime) / anim.duration, 1);
@@ -4140,29 +4168,53 @@
     // =========================================================================
     // 10. ANIMATION LOOP & BOOT SEQUENCE
     // =========================================================================
+    // Wake on-demand renderer on any camera, resize, or UI interaction
+    controls.addEventListener('change', () => markRenderDirty(35));
+    window.addEventListener('resize', () => markRenderDirty(20), { passive: true });
+    document.addEventListener('pointerdown', () => markRenderDirty(45), { passive: true });
+    document.addEventListener('pointerup', () => markRenderDirty(45), { passive: true });
+    document.addEventListener('wheel', () => markRenderDirty(45), { passive: true });
+    document.addEventListener('input', () => markRenderDirty(20), { passive: true });
+    document.addEventListener('change', () => markRenderDirty(20), { passive: true });
+
     function animate(now) {
       requestAnimationFrame(animate);
       if (document.hidden) return;
+      let active = false;
       if (camAnim) {
+        active = true;
         const t = Math.min((now - camAnim.startTime) / camAnim.duration, 1);
         const ease = 1 - Math.pow(1 - t, 3);
         camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, ease);
         controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
         if (t >= 1) camAnim = null;
       }
-      updateHandKinematics(now);
+      if (updateHandKinematics(now) || handState.anim) active = true;
+      if (controls.autoRotate || isCameraInteracting) active = true;
+      if (active) _dirtyFrames = Math.max(_dirtyFrames, 20);
+      if (_dirtyFrames <= 0) return;
+      _dirtyFrames--;
+
       controls.update();
       updateRulerBadgeScreenPos();
-      composer.render();
+
+      // Bypass EffectComposer/GTAO/Bloom completely in Fast (performance) mode for 60 FPS on phones!
+      if (state.quality === 'performance') {
+        renderer.render(scene, camera);
+      } else {
+        composer.render();
+      }
     }
 
 
     (async () => {
       renderRegionChips();
       renderBoneList();
+      applyGraphicsQuality(DEFAULT_QUALITY);
       animate(performance.now());
       await initRustWasm();
       await loadSkeletonModel();
+      markRenderDirty(60);
     })();
   </script>
 </body>
