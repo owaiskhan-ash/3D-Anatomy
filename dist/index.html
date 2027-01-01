@@ -678,6 +678,32 @@
           </div>
         </div>
 
+        <!-- Orthopedic Fracture & Titanium Fixation Viewer -->
+        <div class="rounded-xl bg-white/[0.03] border border-amber-300/15 p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-[0.12em] text-amber-200/90 font-medium">Orthopedic Fractures</span>
+            <span id="ortho-badge" class="text-[9.5px] mono text-slate-400">Off</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1">
+            <button data-ortho="off" class="ortho-btn py-1 rounded-md bg-white/15 text-white text-[10px] font-medium transition">Off</button>
+            <button data-ortho="colles" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Colles' Wrist</button>
+            <button data-ortho="femoral_neck" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Hip Neck</button>
+            <button data-ortho="clavicle" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Clavicle</button>
+            <button data-ortho="tibia" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition col-span-2">Tibial Shaft (IMN)</button>
+          </div>
+          <div id="ortho-controls" class="hidden space-y-1.5 pt-1 border-t border-white/[0.06]">
+            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
+              <span>Surgical Titanium Fixation (ORIF)</span>
+              <input id="ortho-fixation-chk" type="checkbox" checked class="accent-amber-300" />
+            </label>
+            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
+              <span>X-Ray Bone Over Implant</span>
+              <input id="ortho-xray-chk" type="checkbox" class="accent-cyan-300" />
+            </label>
+            <div id="ortho-case-note" class="text-[10px] text-slate-400 leading-relaxed pt-0.5"></div>
+          </div>
+        </div>
+
         <!-- Dissection & Visibility Card -->
         <div class="rounded-xl bg-white/[0.03] border border-white/[0.06] p-2.5 space-y-2.5">
           <span class="block text-[10px] uppercase tracking-[0.12em] text-slate-400 font-medium">Dissection &amp; Visibility</span>
@@ -3605,6 +3631,7 @@
       });
       applyClippingPlane();
       clearRuler(false);
+      if (typeof setOrthopedicCase === 'function') setOrthopedicCase('off', false);
       applyRustExplode(0);
       selectBone(null, false);
       flyCamera(CAM_PRESETS.full.pos, CAM_PRESETS.full.target);
@@ -4280,6 +4307,558 @@
 
 
 
+
+    // =========================================================================
+    // 12. ORTHOPEDIC FRACTURE & TITANIUM FIXATION VIEWER (4 CLINICAL CASES)
+    //     Parented directly to live bone meshes in Ecorche local space (10u = 1mm)
+    //     so plates, screws, IM nails, and fissures stay 100% bone-locked.
+    // =========================================================================
+    const orthoState = {
+      active: 'off',
+      showFixation: true,
+      xrayBone: false,
+      cases: {}, // key -> { boneMesh, rootGroup, fractureGroup, fixationGroup, meta, camPos, camTarget, defaultXray }
+      ghostedMesh: null,
+      savedOpacity: 1.0,
+      savedTransparent: false,
+      savedDepthWrite: true
+    };
+
+    const ORTHO_META = {
+      colles: {
+        title: "Colles' Distal Radius Fracture",
+        latin: 'AO/OTA 2R3A2 · Extra-articular Dorsal Tilt',
+        boneToken: 'right radius',
+        region: 'Forearm & Wrist',
+        implant: 'Volar Locking Plate (Ti-6Al-4V) + 6 Locking Screws',
+        desc: 'Fall onto an outstretched hand (FOOSH) fracturing the distal radial metaphysis ~2 cm above the wrist. Stabilized via a contoured anatomical volar locking plate and subchondral locking screws.',
+        defaultXray: false
+      },
+      femoral_neck: {
+        title: 'Femoral Neck Fracture (Transcervical)',
+        latin: 'AO/OTA 31B2 · Garden III–IV Intracapsular',
+        boneToken: 'right femur',
+        region: 'Hip & Proximal Femur',
+        implant: 'Dynamic Hip Screw (DHS) Lag Screw + 4-Hole Lateral Plate',
+        desc: 'Transcervical fracture across the femoral neck risking avascular necrosis of the femoral head. Repaired with a cannulated lag screw along the 130° neck-shaft axis locked into a lateral side plate.',
+        defaultXray: true
+      },
+      clavicle: {
+        title: 'Clavicle Midshaft Fracture',
+        latin: 'AO/OTA 15.2B · Middle-Third Diaphyseal',
+        boneToken: 'right clavicle',
+        region: 'Shoulder Girdle',
+        implant: 'Pre-Contoured Superior Clavicle Locking Plate + 6 Screws',
+        desc: 'Accounts for ~80% of clavicle fractures, typically from lateral shoulder impact. Fixed with an S-curved superior titanium locking plate bridging the midshaft.',
+        defaultXray: false
+      },
+      tibia: {
+        title: 'Tibial Shaft Spiral Fracture',
+        latin: 'AO/OTA 42A1 · Mid-Diaphyseal Spiral',
+        boneToken: 'right tibia',
+        region: 'Lower Leg (Tibia)',
+        implant: 'Cannulated Intramedullary Tibial Nail (IMN) + 4 Interlocking Bolts',
+        desc: 'Torsional spiral fracture of the tibial diaphysis. Gold-standard repair uses a load-sharing titanium intramedullary nail inside the medullary canal locked with proximal and distal bolts.',
+        defaultXray: true
+      }
+    };
+
+    function createTitaniumMaterial() {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0xcbd5e1),
+        metalness: 0.90,
+        roughness: 0.24,
+        envMapIntensity: 1.45
+      });
+    }
+
+    function createTitaniumDarkMaterial() {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0x94a3b8),
+        metalness: 0.92,
+        roughness: 0.30,
+        envMapIntensity: 1.25
+      });
+    }
+
+    function createFractureMaterial() {
+      return new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0xf43f5e),
+        emissive: new THREE.Color(0xe11d48),
+        emissiveIntensity: 0.95,
+        roughness: 0.35,
+        metalness: 0.1
+      });
+    }
+
+    function buildOrthopedicCases() {
+      // Clean previous instances if model reloaded
+      for (const k in orthoState.cases) {
+        const c = orthoState.cases[k];
+        if (c && c.rootGroup && c.rootGroup.parent) c.rootGroup.parent.remove(c.rootGroup);
+      }
+      orthoState.cases = {};
+
+      const MM = 10.0; // Ecorche bone local coordinates: 10 units = 1 mm
+      const tiMat = createTitaniumMaterial();
+      const tiDarkMat = createTitaniumDarkMaterial();
+      const fracMat = createFractureMaterial();
+
+      function findBoneByExactLower(token) {
+        for (let i = 0; i < boneMeshes.length; i++) {
+          const m = boneMeshes[i];
+          const nm = ((m.userData && m.userData.name) || m.name || '').toLowerCase().trim();
+          if (nm === token) return m;
+        }
+        return null;
+      }
+
+      function getLocalPts(mesh) {
+        const pos = mesh.geometry.attributes.position;
+        const pts = [];
+        for (let i = 0; i < pos.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i));
+        return pts;
+      }
+
+      // Slice cross-section stats along an axis vector at normalized position u in [0..1]
+      function sliceStats(pts, axis, u, halfBandMm = 4.5) {
+        const ax = axis.clone().normalize();
+        let pmin = Infinity, pmax = -Infinity;
+        for (let i = 0; i < pts.length; i++) {
+          const pr = pts[i].dot(ax);
+          if (pr < pmin) pmin = pr;
+          if (pr > pmax) pmax = pr;
+        }
+        const target = pmin + u * (pmax - pmin);
+        const sub = [];
+        for (let i = 0; i < pts.length; i++) {
+          if (Math.abs(pts[i].dot(ax) - target) <= halfBandMm * MM) sub.push(pts[i]);
+        }
+        const pool = sub.length >= 6 ? sub : pts;
+        const center = new THREE.Vector3();
+        for (let i = 0; i < pool.length; i++) center.add(pool[i]);
+        center.multiplyScalar(1 / pool.length);
+        let avgR = 0;
+        for (let i = 0; i < pool.length; i++) {
+          const d = pool[i].clone().sub(center);
+          d.addScaledVector(ax, -d.dot(ax));
+          avgR += d.length();
+        }
+        avgR = avgR / Math.max(1, pool.length);
+        return { center, avgR, pool, pmin, pmax };
+      }
+
+      function surfacePoint(pool, dirVec, offsetMm = 0) {
+        const dn = dirVec.clone().normalize();
+        const scored = pool.map(pt => ({ pt, s: pt.dot(dn) })).sort((a, b) => b.s - a.s);
+        const k = Math.max(3, Math.floor(scored.length * 0.16));
+        const out = new THREE.Vector3();
+        for (let i = 0; i < k; i++) out.add(scored[i].pt);
+        out.multiplyScalar(1 / k);
+        if (offsetMm !== 0) out.addScaledVector(dn, offsetMm * MM);
+        return out;
+      }
+
+      function makeFractureRing(pool, axis, jitterMm = 1.8, radiusMm = 1.25) {
+        const ax = axis.clone().normalize();
+        const center = new THREE.Vector3();
+        for (let i = 0; i < pool.length; i++) center.add(pool[i]);
+        center.multiplyScalar(1 / Math.max(1, pool.length));
+        const up = Math.abs(ax.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+        const uDir = new THREE.Vector3().crossVectors(ax, up).normalize();
+        const vDir = new THREE.Vector3().crossVectors(ax, uDir).normalize();
+        const N = 28;
+        const bins = Array.from({ length: N }, () => 0);
+        for (let i = 0; i < pool.length; i++) {
+          const d = pool[i].clone().sub(center);
+          const x = d.dot(uDir), y = d.dot(vDir);
+          const ang = (Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2);
+          const b = Math.floor((ang / (Math.PI * 2)) * N) % N;
+          const r = Math.hypot(x, y);
+          if (r > bins[b]) bins[b] = r;
+        }
+        // Fill empty angular bins by neighbor interpolation
+        const avgR = bins.reduce((a, b) => a + b, 0) / Math.max(1, bins.filter(v => v > 0).length);
+        const ringPts = [];
+        for (let i = 0; i < N; i++) {
+          const r = (bins[i] > 0 ? bins[i] : avgR) + 0.9 * MM;
+          const ang = ((i + 0.5) / N) * Math.PI * 2;
+          const zig = Math.sin(i * 2.7) * jitterMm * MM + Math.cos(i * 4.1) * (jitterMm * 0.45) * MM;
+          const pt = center.clone()
+            .addScaledVector(uDir, Math.cos(ang) * r)
+            .addScaledVector(vDir, Math.sin(ang) * r)
+            .addScaledVector(ax, zig);
+          ringPts.push(pt);
+        }
+        const curve = new THREE.CatmullRomCurve3(ringPts, true);
+        return new THREE.Mesh(new THREE.TubeGeometry(curve, 56, radiusMm * MM, 8, true), fracMat);
+      }
+
+      function makeSurgicalScrew(headPos, tipPos, shaftDiaMm = 3.2, headDiaMm = 5.4) {
+        const g = new THREE.Group();
+        const dir = tipPos.clone().sub(headPos);
+        const len = dir.length();
+        if (len < 1e-3) return g;
+        const mid = headPos.clone().add(tipPos).multiplyScalar(0.5);
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(shaftDiaMm * 0.5 * MM, shaftDiaMm * 0.42 * MM, len, 12), tiDarkMat);
+        shaft.position.copy(mid);
+        shaft.quaternion.copy(q);
+        g.add(shaft);
+
+        const head = new THREE.Mesh(new THREE.CylinderGeometry(headDiaMm * 0.5 * MM, headDiaMm * 0.46 * MM, 2.2 * MM, 14), tiMat);
+        head.position.copy(headPos);
+        head.quaternion.copy(q);
+        g.add(head);
+
+        // Dark hex drive recess on screw head
+        const hex = new THREE.Mesh(new THREE.CylinderGeometry(headDiaMm * 0.24 * MM, headDiaMm * 0.24 * MM, 2.35 * MM, 6), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.5 }));
+        hex.position.copy(headPos);
+        hex.quaternion.copy(q);
+        g.add(hex);
+        return g;
+      }
+
+      // Sweep a sleek curved titanium plate ribbon along a spine of points
+      function makeContouredPlate(spinePts, normalDir, widthMm, thickMm = 2.2) {
+        const curve = new THREE.CatmullRomCurve3(spinePts);
+        const nLen = 20;
+        const pts = curve.getPoints(nLen - 1);
+        const nNorm = normalDir.clone().normalize();
+        const hw = widthMm * 0.5 * MM, ht = thickMm * 0.5 * MM;
+        const positions = [], normals = [], indices = [];
+        // Rounded-rectangle 8-point cross-section
+        const prof = [
+          [-1.0, -0.7], [-0.75, -1.0], [0.75, -1.0], [1.0, -0.7],
+          [1.0,  0.7], [ 0.75,  1.0], [-0.75, 1.0], [-1.0, 0.7]
+        ];
+        for (let i = 0; i < nLen; i++) {
+          const t = i / (nLen - 1);
+          const tan = (i === 0 ? pts[1].clone().sub(pts[0]) : i === nLen - 1 ? pts[nLen - 1].clone().sub(pts[nLen - 2]) : pts[i + 1].clone().sub(pts[i - 1])).normalize();
+          const side = new THREE.Vector3().crossVectors(nNorm, tan).normalize();
+          const up = new THREE.Vector3().crossVectors(tan, side).normalize();
+          const endW = (i === 0 || i === nLen - 1) ? 0.72 : 1.0;
+          for (let s = 0; s < prof.length; s++) {
+            const px = prof[s][0] * hw * endW, py = prof[s][1] * ht;
+            const p = pts[i].clone().addScaledVector(side, px).addScaledVector(up, py);
+            const n = side.clone().multiplyScalar(prof[s][0]).addScaledVector(up, prof[s][1]).normalize();
+            positions.push(p.x, p.y, p.z);
+            normals.push(n.x, n.y, n.z);
+          }
+          if (i < nLen - 1) {
+            const r0 = i * prof.length, r1 = (i + 1) * prof.length;
+            for (let s = 0; s < prof.length; s++) {
+              const sn = (s + 1) % prof.length;
+              indices.push(r0 + s, r1 + s, r1 + sn, r0 + s, r1 + sn, r0 + sn);
+            }
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+        geo.setIndex(indices);
+        const mesh = new THREE.Mesh(geo, tiMat);
+        mesh.castShadow = true;
+        return mesh;
+      }
+
+      // ---------------------------------------------------------------------
+      // CASE 1: COLLES' FRACTURE (Right Distal Radius + Volar Locking Plate)
+      // ---------------------------------------------------------------------
+      {
+        const m = findBoneByExactLower('right radius');
+        if (m) {
+          const pts = getLocalPts(m);
+          const axY = new THREE.Vector3(0, 1, 0);
+          const pal = new THREE.Vector3(0, 0, 1);
+          const rootG = new THREE.Group(), fracG = new THREE.Group(), fixG = new THREE.Group();
+          rootG.visible = false;
+          rootG.add(fracG, fixG);
+
+          // Distal metaphysis fracture at u = 0.085 (~2 cm proximal to wrist)
+          const fSlice = sliceStats(pts, axY, 0.085, 4.0);
+          fracG.add(makeFractureRing(fSlice.pool, axY, 1.8, 1.15));
+
+          // Contoured Volar Locking Plate along palmar distal radius (u = 0.04..0.30)
+          const pSpine = [0.045, 0.11, 0.19, 0.28].map(u => surfacePoint(sliceStats(pts, axY, u, 4.5).pool, pal, 1.8));
+          fixG.add(makeContouredPlate(pSpine, pal, 9.5, 2.2));
+          // Flared distal T-head bar across volar metaphysis
+          const sHead = sliceStats(pts, axY, 0.055, 4.5);
+          const tRad = surfacePoint(sHead.pool, new THREE.Vector3(-0.7, 0, 0.72), 2.0);
+          const tMid = surfacePoint(sHead.pool, pal, 2.2);
+          const tUln = surfacePoint(sHead.pool, new THREE.Vector3(0.7, 0, 0.72), 2.0);
+          fixG.add(makeContouredPlate([tRad, tMid, tUln], pal, 6.2, 2.2));
+
+          // 3 shaft screws + 3 distal T-head locking screws
+          [0.14, 0.20, 0.26].forEach(u => {
+            const sl = sliceStats(pts, axY, u, 4.5);
+            const h = surfacePoint(sl.pool, pal, 2.4);
+            const tip = surfacePoint(sl.pool, pal.clone().negate(), -0.5);
+            fixG.add(makeSurgicalScrew(h, tip, 2.8, 4.6));
+          });
+          [tRad, tMid, tUln].forEach(h => {
+            const tip = h.clone().addScaledVector(pal, -16.0 * MM);
+            fixG.add(makeSurgicalScrew(h.clone().addScaledVector(pal, 0.6 * MM), tip, 2.4, 4.0));
+          });
+
+          m.add(rootG);
+          const worldTarget = fSlice.center.clone().applyMatrix4(m.matrixWorld);
+          orthoState.cases.colles = {
+            boneMesh: m, rootGroup: rootG, fractureGroup: fracG, fixationGroup: fixG,
+            meta: ORTHO_META.colles,
+            camPos: [worldTarget.x - 0.04, worldTarget.y + 0.02, worldTarget.z + 0.22],
+            camTarget: [worldTarget.x, worldTarget.y + 0.015, worldTarget.z]
+          };
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // CASE 2: FEMORAL NECK FRACTURE (Right Femur + Dynamic Hip Screw DHS)
+      // ---------------------------------------------------------------------
+      {
+        const m = findBoneByExactLower('right femur');
+        if (m) {
+          const pts = getLocalPts(m);
+          const axY = new THREE.Vector3(0, 1, 0);
+          const lat = new THREE.Vector3(-1, 0, 0);
+          const rootG = new THREE.Group(), fracG = new THREE.Group(), fixG = new THREE.Group();
+          rootG.visible = false;
+          rootG.add(fracG, fixG);
+
+          // Locate femoral head center (most superior + medial vertices)
+          const headDir = new THREE.Vector3(0.75, 0.66, 0).normalize();
+          const headSurf = surfacePoint(pts, headDir, 0);
+          const headCenter = headSurf.clone().addScaledVector(headDir, -19.0 * MM);
+          // Lateral subtrochanteric entry point (u = 0.82 along femur Y)
+          const entrySlice = sliceStats(pts, axY, 0.82, 6.0);
+          const latEntry = surfacePoint(entrySlice.pool, lat, 2.5);
+          const neckAxis = headCenter.clone().sub(latEntry).normalize();
+          const neckMid = latEntry.clone().lerp(headCenter, 0.64);
+
+          // Collect vertices near the femoral neck midpoint for the transcervical fracture ring
+          const neckPool = pts.filter(p => Math.abs(p.clone().sub(neckMid).dot(neckAxis)) <= 6.0 * MM && p.distanceTo(neckMid) <= 28.0 * MM);
+          fracG.add(makeFractureRing(neckPool.length >= 6 ? neckPool : entrySlice.pool, neckAxis, 2.2, 1.45));
+
+          // Dynamic Hip Screw (DHS) lateral side plate (u = 0.66..0.85)
+          const plateSpine = [0.66, 0.72, 0.78, 0.84].map(u => surfacePoint(sliceStats(pts, axY, u, 5.5).pool, lat, 2.4));
+          fixG.add(makeContouredPlate(plateSpine, lat, 15.0, 3.6));
+
+          // Thick cannulated titanium lag screw advancing up the femoral neck into head center!
+          const lagHead = latEntry.clone().addScaledVector(lat, 2.0 * MM);
+          const lagTip = headCenter.clone().addScaledVector(neckAxis, 6.0 * MM);
+          fixG.add(makeSurgicalScrew(lagHead, lagTip, 9.2, 13.5));
+          // Threaded lag barrel sleeves near tip
+          for (let r = 0; r < 5; r++) {
+            const tr = new THREE.Mesh(new THREE.TorusGeometry(5.6 * MM, 0.9 * MM, 8, 18), tiMat);
+            const tp = lagTip.clone().addScaledVector(neckAxis, -(4.5 + r * 3.8) * MM);
+            tr.position.copy(tp);
+            tr.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), neckAxis);
+            fixG.add(tr);
+          }
+
+          // 3 cortical shaft screws through lateral plate
+          [0.68, 0.73, 0.78].forEach(u => {
+            const sl = sliceStats(pts, axY, u, 5.5);
+            const h = surfacePoint(sl.pool, lat, 3.6);
+            const tip = surfacePoint(sl.pool, lat.clone().negate(), -1.0);
+            fixG.add(makeSurgicalScrew(h, tip, 4.5, 7.2));
+          });
+
+          m.add(rootG);
+          const wt = neckMid.clone().applyMatrix4(m.matrixWorld);
+          orthoState.cases.femoral_neck = {
+            boneMesh: m, rootGroup: rootG, fractureGroup: fracG, fixationGroup: fixG,
+            meta: ORTHO_META.femoral_neck,
+            camPos: [wt.x - 0.14, wt.y + 0.04, wt.z + 0.30],
+            camTarget: [wt.x - 0.01, wt.y - 0.02, wt.z]
+          };
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // CASE 3: CLAVICLE MIDSHAFT FRACTURE (Right Clavicle + Superior Plate)
+      // ---------------------------------------------------------------------
+      {
+        const m = findBoneByExactLower('right clavicle');
+        if (m) {
+          const pts = getLocalPts(m);
+          const axX = new THREE.Vector3(1, 0, 0);
+          const sup = new THREE.Vector3(0, 1, 0);
+          const rootG = new THREE.Group(), fracG = new THREE.Group(), fixG = new THREE.Group();
+          rootG.visible = false;
+          rootG.add(fracG, fixG);
+
+          const fSlice = sliceStats(pts, axX, 0.50, 4.5);
+          fracG.add(makeFractureRing(fSlice.pool, new THREE.Vector3(0.86, 0.35, 0.35), 1.6, 1.2));
+
+          // Pre-contoured S-curved superior locking plate (u = 0.22..0.78)
+          const pSpine = [0.22, 0.36, 0.50, 0.64, 0.78].map(u => surfacePoint(sliceStats(pts, axX, u, 4.5).pool, sup, 1.8));
+          fixG.add(makeContouredPlate(pSpine, sup, 8.8, 2.4));
+
+          // 6 superior-to-inferior cortical locking screws (3 lateral, 3 medial)
+          [0.26, 0.34, 0.42, 0.58, 0.66, 0.74].forEach(u => {
+            const sl = sliceStats(pts, axX, u, 4.5);
+            const h = surfacePoint(sl.pool, sup, 2.5);
+            const tip = surfacePoint(sl.pool, sup.clone().negate(), -0.5);
+            fixG.add(makeSurgicalScrew(h, tip, 3.0, 5.0));
+          });
+
+          m.add(rootG);
+          const wt = fSlice.center.clone().applyMatrix4(m.matrixWorld);
+          orthoState.cases.clavicle = {
+            boneMesh: m, rootGroup: rootG, fractureGroup: fracG, fixationGroup: fixG,
+            meta: ORTHO_META.clavicle,
+            camPos: [wt.x - 0.04, wt.y + 0.08, wt.z + 0.24],
+            camTarget: [wt.x, wt.y, wt.z]
+          };
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // CASE 4: TIBIAL SHAFT SPIRAL FRACTURE (Right Tibia + Intramedullary Nail)
+      // ---------------------------------------------------------------------
+      {
+        const m = findBoneByExactLower('right tibia');
+        if (m) {
+          const pts = getLocalPts(m);
+          const axY = new THREE.Vector3(0, 1, 0);
+          const med = new THREE.Vector3(1, 0, 0);
+          const rootG = new THREE.Group(), fracG = new THREE.Group(), fixG = new THREE.Group();
+          rootG.visible = false;
+          rootG.add(fracG, fixG);
+
+          // Spiral fracture helix wrapping 260 degrees around mid-tibial shaft (u = 0.40..0.56)
+          const spiralPts = [];
+          for (let i = 0; i <= 22; i++) {
+            const f = i / 22;
+            const sl = sliceStats(pts, axY, 0.40 + 0.16 * f, 4.0);
+            const ang = f * Math.PI * 1.45 - 0.4;
+            const dir = new THREE.Vector3(Math.cos(ang), 0, Math.sin(ang));
+            spiralPts.push(surfacePoint(sl.pool, dir, 1.1));
+          }
+          const spCurve = new THREE.CatmullRomCurve3(spiralPts);
+          fracG.add(new THREE.Mesh(new THREE.TubeGeometry(spCurve, 48, 1.35 * MM, 8, false), fracMat));
+
+          // Cannulated Intramedullary Tibial Nail running inside the medullary canal (u = 0.10..0.88)
+          const canalSpine = [0.10, 0.28, 0.48, 0.68, 0.88].map(u => sliceStats(pts, axY, u, 5.5).center);
+          const nailCurve = new THREE.CatmullRomCurve3(canalSpine);
+          const nailMesh = new THREE.Mesh(new THREE.TubeGeometry(nailCurve, 36, 4.8 * MM, 14, false), tiMat);
+          fixG.add(nailMesh);
+
+          // 2 proximal + 2 distal interlocking titanium bolts traversing medial <-> lateral
+          [0.14, 0.20, 0.80, 0.85].forEach(u => {
+            const sl = sliceStats(pts, axY, u, 5.0);
+            const h = surfacePoint(sl.pool, med, 2.2);
+            const tip = surfacePoint(sl.pool, med.clone().negate(), 1.2);
+            fixG.add(makeSurgicalScrew(h, tip, 4.2, 6.6));
+          });
+
+          m.add(rootG);
+          const midSl = sliceStats(pts, axY, 0.48, 5.0);
+          const wt = midSl.center.clone().applyMatrix4(m.matrixWorld);
+          orthoState.cases.tibia = {
+            boneMesh: m, rootGroup: rootG, fractureGroup: fracG, fixationGroup: fixG,
+            meta: ORTHO_META.tibia,
+            camPos: [wt.x - 0.10, wt.y + 0.04, wt.z + 0.44],
+            camTarget: [wt.x, wt.y, wt.z]
+          };
+        }
+      }
+    }
+
+    function restoreOrthoGhostedBone() {
+      if (orthoState.ghostedMesh) {
+        const mat = orthoState.ghostedMesh.material;
+        mat.opacity = orthoState.savedOpacity;
+        mat.transparent = orthoState.savedTransparent;
+        mat.depthWrite = orthoState.savedDepthWrite;
+        mat.needsUpdate = true;
+        orthoState.ghostedMesh = null;
+      }
+    }
+
+    function applyOrthoVisuals() {
+      restoreOrthoGhostedBone();
+      const c = orthoState.cases[orthoState.active];
+      for (const k in orthoState.cases) {
+        orthoState.cases[k].rootGroup.visible = (k === orthoState.active);
+      }
+      if (c) {
+        c.fixationGroup.visible = orthoState.showFixation;
+        // Slightly dim fracture glow when stabilized with titanium fixation
+        c.fractureGroup.traverse((obj) => {
+          if (obj.isMesh && obj.material && obj.material.emissiveIntensity !== undefined) {
+            obj.material.emissiveIntensity = orthoState.showFixation ? 0.45 : 1.05;
+          }
+        });
+        if (orthoState.xrayBone && orthoState.showFixation) {
+          const mat = c.boneMesh.material;
+          orthoState.ghostedMesh = c.boneMesh;
+          orthoState.savedOpacity = mat.opacity;
+          orthoState.savedTransparent = mat.transparent;
+          orthoState.savedDepthWrite = mat.depthWrite;
+          mat.transparent = true;
+          mat.opacity = 0.34;
+          mat.depthWrite = false;
+          mat.needsUpdate = true;
+        }
+      }
+      requestShadowUpdate();
+      markRenderDirty(30);
+    }
+
+    function setOrthopedicCase(caseKey, flyTo = true) {
+      orthoState.active = caseKey;
+      const c = orthoState.cases[caseKey];
+      const badge = document.getElementById('ortho-badge');
+      const ctrlBox = document.getElementById('ortho-controls');
+      const noteEl = document.getElementById('ortho-case-note');
+      const xrayChk = document.getElementById('ortho-xray-chk');
+
+      document.querySelectorAll('.ortho-btn').forEach((btn) => {
+        const active = btn.dataset.ortho === caseKey;
+        btn.classList.toggle('bg-white/15', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('font-medium', active);
+        btn.classList.toggle('bg-white/[0.04]', !active);
+        btn.classList.toggle('text-slate-400', !active);
+      });
+
+      if (!c) {
+        if (badge) badge.textContent = 'Off';
+        if (ctrlBox) ctrlBox.classList.add('hidden');
+        applyOrthoVisuals();
+        return;
+      }
+
+      orthoState.xrayBone = !!c.meta.defaultXray;
+      if (xrayChk) xrayChk.checked = orthoState.xrayBone;
+      if (badge) badge.textContent = c.meta.region;
+      if (ctrlBox) ctrlBox.classList.remove('hidden');
+      if (noteEl) {
+        noteEl.innerHTML = `<strong class="text-amber-100">${c.meta.title}</strong><br><span class="text-slate-300">${c.meta.implant}</span><br>${c.meta.desc}`;
+      }
+
+      applyOrthoVisuals();
+      if (flyTo && c.camPos && c.camTarget) {
+        flyCamera(c.camPos, c.camTarget);
+      }
+      showToast(`${c.meta.title} — ${orthoState.showFixation ? 'Titanium ORIF' : 'Unreduced Fracture'}`);
+    }
+
+    document.querySelectorAll('.ortho-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setOrthopedicCase(btn.dataset.ortho, true));
+    });
+    document.getElementById('ortho-fixation-chk').addEventListener('change', (e) => {
+      orthoState.showFixation = e.target.checked;
+      applyOrthoVisuals();
+    });
+    document.getElementById('ortho-xray-chk').addEventListener('change', (e) => {
+      orthoState.xrayBone = e.target.checked;
+      applyOrthoVisuals();
+    });
+
     // =========================================================================
     // NATIVE APPLE SWIFTUI LIQUID GLASS BRIDGE (WKWebView)
     // =========================================================================
@@ -4332,10 +4911,14 @@
       setClip(mode, posPct, flipped) {
         const btn = document.querySelector(`.clip-btn[data-clip="${mode}"]`);
         if (btn) btn.click();
-        const sl = document.getElementById('clip-pos-slider');
+        const sl = document.getElementById('clip-slider');
         if (sl && typeof posPct === 'number') { sl.value = String(posPct); sl.dispatchEvent(new Event('input', { bubbles: true })); }
-        const fl = document.getElementById('clip-flip-chk');
-        if (fl && typeof flipped === 'boolean' && fl.checked !== flipped) { fl.checked = flipped; fl.dispatchEvent(new Event('change', { bubbles: true })); }
+        const flBtn = document.getElementById('btn-clip-flip');
+        if (flBtn && typeof flipped === 'boolean' && clipState.flipped !== flipped) { flBtn.click(); }
+        markRenderDirty(30);
+      },
+      setOrthopedicCase(caseId) {
+        if (typeof setOrthopedicCase === 'function') setOrthopedicCase(caseId || 'none');
         markRenderDirty(30);
       },
       toggleRuler() {
@@ -4432,6 +5015,7 @@
       await initRustWasm();
       await loadSkeletonModel();
       markRenderDirty(60);
+      buildOrthopedicCases();
       if (IS_NATIVE_APPLE) postToAppleNative({ type: 'ready', bones: BONE_CATALOG.map(b => ({ id: b.id, name: b.name, latin: b.latin, region: b.region, division: b.division, side: b.side })) });
     })();
   </script>
