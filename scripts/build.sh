@@ -5,11 +5,8 @@ rustc --target wasm32-unknown-unknown --crate-type cdylib -C opt-level=z -C pani
 python3 - << 'PY'
 import base64
 wasm_b64 = base64.b64encode(open("dist/anatomy_core.wasm", "rb").read()).decode("ascii")
-nv = open("web/neurovascular_module.js", "r", encoding="utf-8").read()
-org = open("web/organs_module.js", "r", encoding="utf-8").read()
-intg = open("web/integument_module.js", "r", encoding="utf-8").read()
 tpl = open("web/template.html", "r", encoding="utf-8").read()
-out = tpl.replace("__WASM_BASE64__", wasm_b64).replace("__NEUROVASCULAR_MODULE__", nv).replace("__ORGANS_MODULE__", org).replace("__INTEGUMENT_MODULE__", intg)
+out = tpl.replace("__WASM_BASE64__", wasm_b64)
 open("dist/index.html", "w", encoding="utf-8").write(out)
 print("Built dist/index.html:", len(out), "bytes")
 PY
