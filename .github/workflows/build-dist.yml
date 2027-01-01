@@ -1,0 +1,53 @@
+name: Auto-Build dist/index.html
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'web/template.html'
+      - 'dist/anatomy_core.wasm'
+      - '.github/workflows/build-dist.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-dist-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-dist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Inject WASM into web/template.html -> dist/index.html
+        run: |
+          python3 - << 'PY'
+          import base64, pathlib
+
+          tmpl = pathlib.Path("web/template.html").read_text(encoding="utf-8")
+          wasm_b64 = base64.b64encode(pathlib.Path("dist/anatomy_core.wasm").read_bytes()).decode("ascii")
+          assert "__WASM_BASE64__" in tmpl, "__WASM_BASE64__ placeholder missing in web/template.html"
+
+          dist_html = tmpl.replace("__WASM_BASE64__", wasm_b64)
+          pathlib.Path("dist/index.html").write_text(dist_html, encoding="utf-8")
+          print(f"Built dist/index.html ({len(dist_html):,} bytes)")
+          PY
+
+      - name: Commit and push updated dist/index.html
+        run: |
+          if git diff --quiet dist/index.html; then
+            echo "dist/index.html is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/index.html
+          git commit -m "chore: auto-rebuild dist/index.html from web/template.html [skip ci]"
+          git push origin HEAD:main

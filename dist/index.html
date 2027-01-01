@@ -378,10 +378,11 @@
         <span class="text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-300">Control Studio</span>
         <button id="btn-close-studio" class="w-5 h-5 rounded-full hover:bg-white/10 text-slate-400 hover:text-white text-[11px] flex items-center justify-center transition" title="Close Studio">✕</button>
       </div>
-      <div class="grid grid-cols-3 gap-1 bg-white/[0.04] p-0.5 rounded-xl border border-white/[0.05]">
-        <button data-stab="motion" class="stab-btn py-1.5 rounded-lg bg-white/15 text-white font-medium text-[11px] transition">Motion</button>
-        <button data-stab="render" class="stab-btn py-1.5 rounded-lg text-slate-400 hover:text-white text-[11px] transition">Render</button>
-        <button data-stab="system" class="stab-btn py-1.5 rounded-lg text-slate-400 hover:text-white text-[11px] transition">System</button>
+      <div class="grid grid-cols-4 gap-0.5 bg-white/[0.04] p-0.5 rounded-xl border border-white/[0.05]">
+        <button data-stab="motion" class="stab-btn py-1.5 rounded-lg bg-white/15 text-white font-medium text-[10.5px] transition">Motion</button>
+        <button data-stab="clinical" class="stab-btn py-1.5 rounded-lg text-slate-400 hover:text-white text-[10.5px] transition">Clinical</button>
+        <button data-stab="render" class="stab-btn py-1.5 rounded-lg text-slate-400 hover:text-white text-[10.5px] transition">Render</button>
+        <button data-stab="system" class="stab-btn py-1.5 rounded-lg text-slate-400 hover:text-white text-[10.5px] transition">System</button>
       </div>
     </div>
 
@@ -626,17 +627,81 @@
       </div>
 
       <!-- ================================================================ -->
-      <!-- STUDIO TAB 2: RENDER (Shading, Dissection & Studio Optics)       -->
+      <!-- STUDIO TAB 2: CLINICAL (Scoliosis, Fractures, Slicer & Ruler)    -->
       <!-- ================================================================ -->
-      <div id="spanel-render" class="hidden space-y-3">
-        <!-- Shading Mode Card -->
-        <div class="rounded-xl bg-white/[0.03] border border-white/[0.06] p-2.5 space-y-2">
-          <span class="block text-[10px] uppercase tracking-[0.12em] text-slate-400 font-medium">Shading Mode</span>
-          <div class="grid grid-cols-2 gap-1.5">
-            <button data-mode="pbr" class="mode-btn active py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.04] text-[11px] text-slate-200 transition">Studio PBR</button>
-            <button data-mode="xray" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.04] text-[11px] text-slate-300 transition">X-Ray</button>
-            <button data-mode="region" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.04] text-[11px] text-slate-300 transition">Regions</button>
-            <button data-mode="wireframe" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.04] text-[11px] text-slate-300 transition">Wireframe</button>
+      <div id="spanel-clinical" class="hidden space-y-3">
+        <!-- Scoliosis Spine Viewer (Patient Education & Cobb Angle Simulator) -->
+        <div class="rounded-xl bg-white/[0.03] border border-cyan-300/18 p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-[0.12em] text-cyan-200/90 font-medium">Scoliosis Spine Viewer</span>
+            <span id="scol-badge" class="text-[9.5px] mono text-slate-400">Off</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1">
+            <button data-scol="off" class="scol-btn py-1 rounded-md bg-white/15 text-white text-[10px] font-medium transition">Normal (Off)</button>
+            <button data-scol="left_thoracic" class="scol-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-300 hover:text-white text-[10px] transition">Left Thoracic (Mild)</button>
+            <button data-scol="right_thoracic" class="scol-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Right Thoracic AIS</button>
+            <button data-scol="thoracolumbar" class="scol-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Thoracolumbar</button>
+            <button data-scol="double_major" class="scol-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition col-span-2">S-Curve Double Major (Lenke 3)</button>
+          </div>
+          <div id="scol-controls" class="hidden space-y-2 pt-1.5 border-t border-white/[0.06]">
+            <div class="space-y-1">
+              <div class="flex items-center justify-between text-[10.5px]">
+                <span class="text-slate-300">Cobb Angle</span>
+                <span id="scol-cobb-val" class="mono text-[10px] text-cyan-200 font-medium">16° · Mild</span>
+              </div>
+              <input id="scol-cobb-slider" type="range" min="0" max="55" value="16" class="w-full" />
+              <div class="flex justify-between text-[8.5px] mono text-slate-500">
+                <span>0° Norm</span><span>10–24° Mild</span><span>25–40° Mod</span><span>45°+ Sev</span>
+              </div>
+            </div>
+            <div class="flex items-center justify-between rounded-lg bg-white/[0.03] px-2 py-1 text-[10px]">
+              <span class="text-slate-400">Midline Shift</span>
+              <span id="scol-shift-val" class="mono text-cyan-200/95">0.0 mm</span>
+            </div>
+            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
+              <span>Midline &amp; Cobb Lines Overlay</span>
+              <input id="scol-overlay-chk" type="checkbox" checked class="accent-cyan-300" />
+            </label>
+            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
+              <span>Fade Ribs (Clear Spine View)</span>
+              <input id="scol-ribs-chk" type="checkbox" class="accent-cyan-300" />
+            </label>
+            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
+              <span>Adam's Forward Bend Test</span>
+              <input id="scol-bend-chk" type="checkbox" class="accent-amber-300" />
+            </label>
+            <div class="grid grid-cols-3 gap-1 pt-0.5">
+              <button id="scol-view-back" class="py-1 rounded-md bg-white/[0.06] hover:bg-white/14 text-slate-200 text-[9.5px] transition">Back (PA)</button>
+              <button id="scol-view-front" class="py-1 rounded-md bg-white/[0.06] hover:bg-white/14 text-slate-200 text-[9.5px] transition">Front (AP)</button>
+              <button id="scol-view-side" class="py-1 rounded-md bg-white/[0.06] hover:bg-white/14 text-slate-200 text-[9.5px] transition">Side</button>
+            </div>
+            <div id="scol-note" class="text-[10px] text-slate-400 leading-relaxed pt-0.5"></div>
+          </div>
+        </div>
+
+        <!-- Orthopedic Fracture & Titanium Fixation Viewer -->
+        <div class="rounded-xl bg-white/[0.03] border border-amber-300/15 p-2.5 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] uppercase tracking-[0.12em] text-amber-200/90 font-medium">Orthopedic Fractures</span>
+            <span id="ortho-badge" class="text-[9.5px] mono text-slate-400">Off</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1">
+            <button data-ortho="off" class="ortho-btn py-1 rounded-md bg-white/15 text-white text-[10px] font-medium transition">Off</button>
+            <button data-ortho="colles" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Colles' Wrist</button>
+            <button data-ortho="femoral_neck" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Hip Neck</button>
+            <button data-ortho="clavicle" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Clavicle</button>
+            <button data-ortho="tibia" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition col-span-2">Tibial Shaft (IMN)</button>
+          </div>
+          <div id="ortho-controls" class="hidden space-y-1.5 pt-1 border-t border-white/[0.06]">
+            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
+              <span>Surgical Titanium Fixation (ORIF)</span>
+              <input id="ortho-fixation-chk" type="checkbox" checked class="accent-amber-300" />
+            </label>
+            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
+              <span>X-Ray Bone Over Implant</span>
+              <input id="ortho-xray-chk" type="checkbox" class="accent-cyan-300" />
+            </label>
+            <div id="ortho-case-note" class="text-[10px] text-slate-400 leading-relaxed pt-0.5"></div>
           </div>
         </div>
 
@@ -678,29 +743,20 @@
           </div>
         </div>
 
-        <!-- Orthopedic Fracture & Titanium Fixation Viewer -->
-        <div class="rounded-xl bg-white/[0.03] border border-amber-300/15 p-2.5 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[10px] uppercase tracking-[0.12em] text-amber-200/90 font-medium">Orthopedic Fractures</span>
-            <span id="ortho-badge" class="text-[9.5px] mono text-slate-400">Off</span>
-          </div>
-          <div class="grid grid-cols-3 gap-1">
-            <button data-ortho="off" class="ortho-btn py-1 rounded-md bg-white/15 text-white text-[10px] font-medium transition">Off</button>
-            <button data-ortho="colles" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Colles' Wrist</button>
-            <button data-ortho="femoral_neck" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Hip Neck</button>
-            <button data-ortho="clavicle" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition">Clavicle</button>
-            <button data-ortho="tibia" class="ortho-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10px] transition col-span-2">Tibial Shaft (IMN)</button>
-          </div>
-          <div id="ortho-controls" class="hidden space-y-1.5 pt-1 border-t border-white/[0.06]">
-            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
-              <span>Surgical Titanium Fixation (ORIF)</span>
-              <input id="ortho-fixation-chk" type="checkbox" checked class="accent-amber-300" />
-            </label>
-            <label class="flex items-center justify-between text-[10.5px] text-slate-300 cursor-pointer">
-              <span>X-Ray Bone Over Implant</span>
-              <input id="ortho-xray-chk" type="checkbox" class="accent-cyan-300" />
-            </label>
-            <div id="ortho-case-note" class="text-[10px] text-slate-400 leading-relaxed pt-0.5"></div>
+      </div>
+
+      <!-- ================================================================ -->
+      <!-- STUDIO TAB 3: RENDER (Shading, Dissection & Studio Optics)       -->
+      <!-- ================================================================ -->
+      <div id="spanel-render" class="hidden space-y-3">
+        <!-- Shading Mode Card -->
+        <div class="rounded-xl bg-white/[0.03] border border-white/[0.06] p-2.5 space-y-2">
+          <span class="block text-[10px] uppercase tracking-[0.12em] text-slate-400 font-medium">Shading Mode</span>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button data-mode="pbr" class="mode-btn active py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.04] text-[11px] text-slate-200 transition">Studio PBR</button>
+            <button data-mode="xray" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.04] text-[11px] text-slate-300 transition">X-Ray</button>
+            <button data-mode="region" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.04] text-[11px] text-slate-300 transition">Regions</button>
+            <button data-mode="wireframe" class="mode-btn py-1.5 px-2 rounded-lg border border-white/[0.07] bg-white/[0.04] text-[11px] text-slate-300 transition">Wireframe</button>
           </div>
         </div>
 
@@ -770,7 +826,7 @@
       </div>
 
       <!-- ================================================================ -->
-      <!-- STUDIO TAB 3: SYSTEM (Speed, Mesh Detail & Shortcuts)            -->
+      <!-- STUDIO TAB 4: SYSTEM (Speed, Mesh Detail & Shortcuts)            -->
       <!-- ================================================================ -->
       <div id="spanel-system" class="hidden space-y-3">
         <!-- Graphics Speed Card -->
@@ -2701,16 +2757,29 @@
       _mSpine.copy(_mPelvis);
       _mSternum.copy(_mPelvis);
       const sternIdx = Math.min(11, rig.thoracolumbar.length - 1);
+      let _prevScolTilt = 0, _prevScolRot = 0;
+      const _scolActive = (typeof scoliosisState !== 'undefined' && scoliosisState.active !== 'off' && scoliosisState.cobbDeg > 0.05);
       for (let i = 0; i < rig.thoracolumbar.length; i++) {
         const seg = rig.thoracolumbar[i];
         const w = seg.normW;
+        let scolDTilt = 0, scolDRot = 0;
+        if (_scolActive && typeof evalScoliosisProfile === 'function') {
+          const prof = evalScoliosisProfile(i, scoliosisState.active, scoliosisState.cobbDeg);
+          scolDTilt = prof.tiltZ - _prevScolTilt;
+          scolDRot  = prof.rotY  - _prevScolRot;
+          _prevScolTilt = prof.tiltZ;
+          _prevScolRot  = prof.rotY;
+        }
         hkMulPivot(_mSpine, seg.pivot, AX_X, ax.spineFlex * w);
-        hkMulPivot(_mSpine, seg.pivot, AX_Y, ax.spineTwist * w);
-        hkMulPivot(_mSpine, seg.pivot, AX_Z, ax.spineTilt * w);
+        hkMulPivot(_mSpine, seg.pivot, AX_Y, ax.spineTwist * w + scolDRot);
+        hkMulPivot(_mSpine, seg.pivot, AX_Z, ax.spineTilt * w + scolDTilt);
         hkApplyRigidTransform(seg.mesh, _mSpine);
         if (seg.disk) hkApplyRigidTransform(seg.disk, _mSpine);
         for (let r = 0; r < seg.ribs.length; r++) hkApplyRigidTransform(seg.ribs[r], _mSpine);
         if (i === sternIdx) _mSternum.copy(_mSpine);
+      }
+      if (typeof updateScoliosisOverlay === 'function' && typeof scoliosisState !== 'undefined' && scoliosisState.active !== 'off') {
+        updateScoliosisOverlay();
       }
       for (let i = 0; i < rig.sternum.length; i++) hkApplyRigidTransform(rig.sternum[i], _mSternum);
 
@@ -3632,6 +3701,7 @@
       applyClippingPlane();
       clearRuler(false);
       if (typeof setOrthopedicCase === 'function') setOrthopedicCase('off', false);
+      if (typeof setScoliosisPreset === 'function') setScoliosisPreset('off', false);
       applyRustExplode(0);
       selectBone(null, false);
       flyCamera(CAM_PRESETS.full.pos, CAM_PRESETS.full.target);
@@ -3703,7 +3773,7 @@
         b.classList.toggle('font-medium', active);
         b.classList.toggle('text-slate-400', !active);
       });
-      ['motion', 'render', 'system'].forEach((t) => {
+      ['motion', 'clinical', 'render', 'system'].forEach((t) => {
         const p = document.getElementById(`spanel-${t}`);
         if (p) p.classList.toggle('hidden', t !== tabName);
       });
@@ -4860,6 +4930,365 @@
     });
 
     // =========================================================================
+    // 13. SCOLIOSIS SPINE VIEWER (SRS / LENKE COBB ANGLE PATIENT SIMULATOR)
+    // =========================================================================
+    const SCOLIOSIS_PRESETS = {
+      left_thoracic: {
+        label: 'Left Thoracic',
+        defaultCobb: 16,
+        apexIdx: 9,   // T8 (thoracolumbar: 0..4=L5..L1, 5..16=T12..T1)
+        apexName: 'T8',
+        lowerEndIdx: 7,  // T10
+        upperEndIdx: 12, // T5
+        curves: [{ iStart: 5, iEnd: 15, dir: +1, scale: 1.0 }], // +1 = convex to patient's LEFT (+X)
+        desc: 'Mild lateral shifting of the thoracic vertebrae (T5–T11, apex T8) from the midline toward the left, with subtle coupled axial vertebral rotation.'
+      },
+      right_thoracic: {
+        label: 'Right Thoracic AIS',
+        defaultCobb: 28,
+        apexIdx: 9,
+        apexName: 'T8',
+        lowerEndIdx: 7,
+        upperEndIdx: 12,
+        curves: [{ iStart: 5, iEnd: 15, dir: -1, scale: 1.0 }], // -1 = convex to patient's RIGHT (-X)
+        desc: 'Lenke Type 1 right-convex thoracic curve (most common Adolescent Idiopathic Scoliosis pattern, T5–T12, apex T8–T9) with posterior right rib prominence.'
+      },
+      thoracolumbar: {
+        label: 'Thoracolumbar Left',
+        defaultCobb: 22,
+        apexIdx: 5,   // T12
+        apexName: 'T12–L1',
+        lowerEndIdx: 3, // L2
+        upperEndIdx: 7, // T10
+        curves: [{ iStart: 1, iEnd: 9, dir: +1, scale: 1.0 }],
+        desc: 'Lenke Type 5 left-convex curve centered at the thoracolumbar junction (T10–L3, apex T12–L1), often associated with mild waistline asymmetry.'
+      },
+      double_major: {
+        label: 'S-Curve Double Major',
+        defaultCobb: 36,
+        apexIdx: 10,  // T7
+        apexName: 'T7 / L2',
+        lowerEndIdx: 8,  // T9
+        upperEndIdx: 13, // T4
+        curves: [
+          { iStart: 6, iEnd: 15, dir: -1, scale: 1.0 },   // Right thoracic major
+          { iStart: 0, iEnd: 6,  dir: +1, scale: 0.78 }   // Compensatory left lumbar
+        ],
+        desc: 'Lenke Type 3 S-shaped double curve combining a right thoracic curve with a balancing left lumbar curve to maintain overall coronal trunk alignment.'
+      }
+    };
+
+    const scoliosisState = {
+      active: 'off',
+      cobbDeg: 16,
+      showOverlay: true,
+      fadeRibs: false,
+      adamsBend: false,
+      savedRibMats: new Map()
+    };
+
+    const scoliosisOverlayGroup = new THREE.Group();
+    scoliosisOverlayGroup.visible = false;
+    scene.add(scoliosisOverlayGroup);
+
+    function evalScoliosisProfile(idx, presetKey, cobbDeg) {
+      const p = SCOLIOSIS_PRESETS[presetKey];
+      if (!p || cobbDeg <= 0.01) return { tiltZ: 0, rotY: 0 };
+      let tiltZ = 0, rotY = 0;
+      for (let c = 0; c < p.curves.length; c++) {
+        const cv = p.curves[c];
+        if (idx >= cv.iStart && idx <= cv.iEnd) {
+          const u = (idx - cv.iStart) / Math.max(1, (cv.iEnd - cv.iStart));
+          const effCobb = cobbDeg * cv.scale;
+          // Coronal tilt: peak +/- (effCobb/2) at u=0.25 & u=0.75 -> exact Cobb angle = effCobb, returns to 0 at u=1
+          // Negative AX_Z tilts upward spine toward +X (patient's LEFT); Positive AX_Z tilts toward -X (patient's RIGHT)
+          tiltZ += -cv.dir * (effCobb * 0.5) * Math.sin(2 * Math.PI * u);
+          // Coupled 3D axial vertebral rotation (Stokes et al.): peaks at apex (u=0.5), body toward convexity
+          rotY  +=  cv.dir * (effCobb * 0.36) * Math.pow(Math.sin(Math.PI * u), 2);
+        }
+      }
+      return { tiltZ, rotY };
+    }
+
+    function getScoliosisSeverity(cobb) {
+      if (cobb < 10) return { label: 'Normal', range: '<10°', colorHex: 0x34d399, css: 'text-emerald-300', care: 'Under 10° is considered normal spinal asymmetry rather than clinical scoliosis.' };
+      if (cobb <= 24) return { label: 'Mild', range: '10°–24°', colorHex: 0x38bdf8, css: 'text-cyan-300', care: 'Typically managed with periodic monitoring and targeted posture or Schroth physical therapy exercises.' };
+      if (cobb <= 40) return { label: 'Moderate', range: '25°–40°', colorHex: 0xfbbf24, css: 'text-amber-300', care: 'In growing patients, custom 3D bracing and scoliosis-specific exercises are commonly considered to prevent progression.' };
+      return { label: 'Severe', range: '>40°', colorHex: 0xfb7185, css: 'text-rose-300', care: 'Curves above 40°–45° generally prompt spine specialist evaluation for progression risk and surgical vs. non-surgical options.' };
+    }
+
+    function setScoliosisRibFade(fade) {
+      const rig = handState.bodyRig;
+      if (!rig) return;
+      const targets = [];
+      rig.thoracolumbar.forEach(seg => seg.ribs.forEach(r => targets.push(r)));
+      rig.sternum.forEach(s => targets.push(s));
+
+      if (fade) {
+        targets.forEach(m => {
+          if (!m || !m.material) return;
+          if (!scoliosisState.savedRibMats.has(m)) {
+            scoliosisState.savedRibMats.set(m, {
+              opacity: m.material.opacity,
+              transparent: m.material.transparent,
+              depthWrite: m.material.depthWrite
+            });
+          }
+          m.material.transparent = true;
+          m.material.opacity = 0.14;
+          m.material.depthWrite = false;
+          m.material.needsUpdate = true;
+        });
+      } else {
+        scoliosisState.savedRibMats.forEach((saved, m) => {
+          if (!m || !m.material) return;
+          m.material.opacity = saved.opacity;
+          m.material.transparent = saved.transparent;
+          m.material.depthWrite = saved.depthWrite;
+          m.material.needsUpdate = true;
+        });
+        scoliosisState.savedRibMats.clear();
+      }
+      requestShadowUpdate();
+      markRenderDirty(25);
+    }
+
+    function clearScoliosisOverlay() {
+      while (scoliosisOverlayGroup.children.length > 0) {
+        const ch = scoliosisOverlayGroup.children[0];
+        scoliosisOverlayGroup.remove(ch);
+        if (ch.geometry) ch.geometry.dispose();
+        if (ch.material) ch.material.dispose();
+      }
+      scoliosisOverlayGroup.visible = false;
+    }
+
+    function updateScoliosisOverlay() {
+      clearScoliosisOverlay();
+      const rig = handState.bodyRig;
+      const p = SCOLIOSIS_PRESETS[scoliosisState.active];
+      if (!rig || !p || scoliosisState.active === 'off') return;
+
+      anatomyRoot.updateMatrixWorld(true);
+      const pts = [];
+      const rawWorld = [];
+      const box = new THREE.Box3();
+      const ctr = new THREE.Vector3();
+      for (let i = 0; i < rig.thoracolumbar.length; i++) {
+        const m = rig.thoracolumbar[i].mesh;
+        box.setFromObject(m);
+        box.getCenter(ctr);
+        rawWorld.push(ctr.clone());
+        // Place visual centerline slightly posterior to spinous processes so it reads cleanly from back view
+        pts.push(new THREE.Vector3(ctr.x, ctr.y, ctr.z - 0.042));
+      }
+      if (pts.length < 4) return;
+
+      const baseX = rawWorld[0].x; // L5 / Sacral midline reference (CSVL)
+      const apexWorld = rawWorld[Math.min(p.apexIdx, rawWorld.length - 1)];
+      const shiftMm = (apexWorld.x - baseX) * 1000;
+      const absMm = Math.abs(shiftMm);
+      const dirLabel = absMm < 0.8 ? 'Midline' : (shiftMm > 0 ? 'Left' : 'Right');
+      const shiftEl = document.getElementById('scol-shift-val');
+      if (shiftEl) shiftEl.textContent = `${p.apexName}: ${absMm.toFixed(1)} mm ${dirLabel}`;
+
+      if (!scoliosisState.showOverlay) return;
+      scoliosisOverlayGroup.visible = true;
+
+      const sev = getScoliosisSeverity(scoliosisState.cobbDeg);
+      const zBack = Math.min(...pts.map(v => v.z)) - 0.012;
+
+      // 1. Vertical CSVL Midline Plumb Line (Sacrum -> C7)
+      const yBot = pts[0].y - 0.045;
+      const yTop = pts[pts.length - 1].y + 0.055;
+      const plumbGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(baseX, yBot, zBack),
+        new THREE.Vector3(baseX, yTop, zBack)
+      ]);
+      const plumbMat = new THREE.LineDashedMaterial({
+        color: 0x34d399, dashSize: 0.014, gapSize: 0.009, transparent: true, opacity: 0.88, depthTest: false
+      });
+      const plumbLine = new THREE.Line(plumbGeo, plumbMat);
+      plumbLine.computeLineDistances();
+      plumbLine.renderOrder = 995;
+      scoliosisOverlayGroup.add(plumbLine);
+
+      // 2. Live Spinal Centerline Curve Tube
+      const curvePts = pts.map(v => new THREE.Vector3(v.x, v.y, zBack + 0.003));
+      const spineCurve = new THREE.CatmullRomCurve3(curvePts);
+      const tubeMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(spineCurve, 44, 0.0038, 8, false),
+        new THREE.MeshBasicMaterial({ color: sev.colorHex, transparent: true, opacity: 0.92, depthTest: false })
+      );
+      tubeMesh.renderOrder = 996;
+      scoliosisOverlayGroup.add(tubeMesh);
+
+      // 3. Apex Lateral Shift Marker + Horizontal Offset Bar
+      const apexPt = curvePts[Math.min(p.apexIdx, curvePts.length - 1)];
+      const midAtApex = new THREE.Vector3(baseX, apexPt.y, zBack + 0.003);
+      if (absMm >= 1.0) {
+        const barGeo = new THREE.BufferGeometry().setFromPoints([midAtApex, apexPt]);
+        const barLine = new THREE.Line(barGeo, new THREE.LineBasicMaterial({ color: 0xfef08a, depthTest: false }));
+        barLine.renderOrder = 997;
+        scoliosisOverlayGroup.add(barLine);
+      }
+      const apexDot = new THREE.Mesh(
+        new THREE.SphereGeometry(0.0075, 14, 14),
+        new THREE.MeshBasicMaterial({ color: sev.colorHex, depthTest: false })
+      );
+      apexDot.position.copy(apexPt);
+      apexDot.renderOrder = 998;
+      scoliosisOverlayGroup.add(apexDot);
+
+      // 4. Radiographic Cobb Angle Endplate Caliper Lines (Upper & Lower End Vertebrae)
+      if (scoliosisState.cobbDeg >= 4) {
+        const halfRad = (scoliosisState.cobbDeg * 0.5) * Math.PI / 180;
+        const primaryDir = p.curves[0].dir; // +1 left-convex, -1 right-convex
+        const addEndplateLine = (segIdx, slopeSign) => {
+          const pt = curvePts[Math.min(segIdx, curvePts.length - 1)];
+          const ang = slopeSign * primaryDir * halfRad;
+          const halfLen = 0.095;
+          const dx = Math.cos(ang) * halfLen;
+          const dy = Math.sin(ang) * halfLen;
+          const geo = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(pt.x - dx, pt.y - dy, zBack + 0.002),
+            new THREE.Vector3(pt.x + dx, pt.y + dy, zBack + 0.002)
+          ]);
+          const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.85, depthTest: false }));
+          line.renderOrder = 997;
+          scoliosisOverlayGroup.add(line);
+        };
+        addEndplateLine(p.upperEndIdx, +1);
+        addEndplateLine(p.lowerEndIdx, -1);
+      }
+    }
+
+    function refreshScoliosisUI() {
+      const badge = document.getElementById('scol-badge');
+      const ctrlBox = document.getElementById('scol-controls');
+      const cobbVal = document.getElementById('scol-cobb-val');
+      const cobbSl = document.getElementById('scol-cobb-slider');
+      const noteEl = document.getElementById('scol-note');
+      const p = SCOLIOSIS_PRESETS[scoliosisState.active];
+
+      document.querySelectorAll('.scol-btn').forEach((btn) => {
+        const on = btn.dataset.scol === scoliosisState.active;
+        btn.classList.toggle('bg-cyan-400/22', on && scoliosisState.active !== 'off');
+        btn.classList.toggle('bg-white/15', on && scoliosisState.active === 'off');
+        btn.classList.toggle('text-cyan-100', on && scoliosisState.active !== 'off');
+        btn.classList.toggle('text-white', on && scoliosisState.active === 'off');
+        btn.classList.toggle('font-medium', on);
+        btn.classList.toggle('bg-white/[0.04]', !on);
+        btn.classList.toggle('text-slate-400', !on);
+      });
+
+      if (!p || scoliosisState.active === 'off') {
+        if (badge) { badge.textContent = 'Off'; badge.className = 'text-[9.5px] mono text-slate-400'; }
+        if (ctrlBox) ctrlBox.classList.add('hidden');
+        return;
+      }
+
+      const sev = getScoliosisSeverity(scoliosisState.cobbDeg);
+      if (badge) {
+        badge.textContent = `${sev.label} · ${scoliosisState.cobbDeg}°`;
+        badge.className = `text-[9.5px] mono ${sev.css}`;
+      }
+      if (ctrlBox) ctrlBox.classList.remove('hidden');
+      if (cobbSl) cobbSl.value = String(scoliosisState.cobbDeg);
+      if (cobbVal) {
+        cobbVal.textContent = `${scoliosisState.cobbDeg}° · ${sev.label} (${sev.range})`;
+        cobbVal.className = `mono text-[10px] font-medium ${sev.css}`;
+      }
+      if (noteEl) {
+        noteEl.innerHTML = `<strong class="text-slate-200">${p.label}</strong>: ${p.desc} <span class="text-slate-300">${sev.care}</span> <span class="block mt-1 text-[9px] text-slate-500">Educational 3D visualization based on SRS/Lenke criteria — not a medical diagnosis.</span>`;
+      }
+    }
+
+    function setScoliosisPreset(presetKey, flyTo = true, customCobb = null) {
+      const p = SCOLIOSIS_PRESETS[presetKey];
+      if (!p || presetKey === 'off') {
+        scoliosisState.active = 'off';
+        scoliosisState.adamsBend = false;
+        const bendChk = document.getElementById('scol-bend-chk');
+        if (bendChk) bendChk.checked = false;
+        if (handState.axial) handState.axial.spineFlex = 0;
+        scoliosisState.fadeRibs = false;
+        const ribChk = document.getElementById('scol-ribs-chk');
+        if (ribChk) ribChk.checked = false;
+        setScoliosisRibFade(false);
+        clearScoliosisOverlay();
+        applyFullBodyPose();
+        refreshScoliosisUI();
+        requestShadowUpdate();
+        markRenderDirty(30);
+        return;
+      }
+
+      // Stop any conflicting full-body animation so the patient can study the spine clearly
+      handState.bodyDemo = null;
+      handState.anim = null;
+      scoliosisState.active = presetKey;
+      scoliosisState.cobbDeg = (typeof customCobb === 'number') ? customCobb : p.defaultCobb;
+      if (handState.axial) {
+        handState.axial.spineFlex = scoliosisState.adamsBend ? 35 : 0;
+        handState.axial.spineTwist = 0;
+        handState.axial.spineTilt = 0;
+      }
+      applyFullBodyPose();
+      refreshScoliosisUI();
+      requestShadowUpdate();
+      markRenderDirty(45);
+
+      if (flyTo) {
+        // Posterior PA view (standard clinical scoliosis view where patient's LEFT is on viewer's LEFT)
+        flyCamera([0.0, 1.24, -1.05], [0.0, 1.21, -0.05], 760);
+        showToast(`${p.label} (${scoliosisState.cobbDeg}° Cobb) — Back PA View`);
+      }
+    }
+
+    document.querySelectorAll('.scol-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setScoliosisPreset(btn.dataset.scol, true));
+    });
+    document.getElementById('scol-cobb-slider').addEventListener('input', (e) => {
+      scoliosisState.cobbDeg = Number(e.target.value);
+      applyFullBodyPose();
+      refreshScoliosisUI();
+      requestShadowUpdate();
+      markRenderDirty(25);
+    });
+    document.getElementById('scol-overlay-chk').addEventListener('change', (e) => {
+      scoliosisState.showOverlay = e.target.checked;
+      updateScoliosisOverlay();
+      markRenderDirty(20);
+    });
+    document.getElementById('scol-ribs-chk').addEventListener('change', (e) => {
+      scoliosisState.fadeRibs = e.target.checked;
+      setScoliosisRibFade(scoliosisState.fadeRibs);
+    });
+    document.getElementById('scol-bend-chk').addEventListener('change', (e) => {
+      scoliosisState.adamsBend = e.target.checked;
+      if (handState.axial) handState.axial.spineFlex = scoliosisState.adamsBend ? 35 : 0;
+      applyFullBodyPose();
+      requestShadowUpdate();
+      markRenderDirty(35);
+      if (scoliosisState.adamsBend) {
+        flyCamera([0.0, 1.48, -0.92], [0.0, 1.18, 0.05], 680);
+      }
+    });
+    document.getElementById('scol-view-back').addEventListener('click', () => {
+      flyCamera([0.0, 1.24, -1.05], [0.0, 1.21, -0.05], 640);
+      markRenderDirty(40);
+    });
+    document.getElementById('scol-view-front').addEventListener('click', () => {
+      flyCamera([0.0, 1.24, 1.05], [0.0, 1.21, 0.0], 640);
+      markRenderDirty(40);
+    });
+    document.getElementById('scol-view-side').addEventListener('click', () => {
+      flyCamera([1.05, 1.24, -0.05], [0.0, 1.21, -0.02], 640);
+      markRenderDirty(40);
+    });
+
+    // =========================================================================
     // NATIVE APPLE SWIFTUI LIQUID GLASS BRIDGE (WKWebView)
     // =========================================================================
     const IS_NATIVE_APPLE = new URLSearchParams(window.location.search).get('native') === '1'
@@ -4919,6 +5348,10 @@
       },
       setOrthopedicCase(caseId) {
         if (typeof setOrthopedicCase === 'function') setOrthopedicCase(caseId || 'none');
+        markRenderDirty(30);
+      },
+      setScoliosis(preset, cobbDeg) {
+        if (typeof setScoliosisPreset === 'function') setScoliosisPreset(preset || 'off', true, typeof cobbDeg === 'number' ? cobbDeg : null);
         markRenderDirty(30);
       },
       toggleRuler() {
