@@ -20,10 +20,10 @@
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
     :root {
-      --glass-bg: rgba(9, 11, 16, 0.56);
-      --glass-bg-strong: rgba(10, 12, 18, 0.72);
-      --glass-border: rgba(255, 255, 255, 0.075);
-      --glass-highlight: rgba(255, 255, 255, 0.05);
+      --glass-bg: linear-gradient(155deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.015) 50%, rgba(8, 12, 20, 0.09) 100%);
+      --glass-bg-strong: linear-gradient(160deg, rgba(255, 255, 255, 0.05) 0%, rgba(10, 14, 22, 0.15) 45%, rgba(6, 9, 16, 0.22) 100%);
+      --glass-border: rgba(255, 255, 255, 0.09);
+      --glass-highlight: rgba(255, 255, 255, 0.20);
     }
 
     * { box-sizing: border-box; }
@@ -50,22 +50,74 @@
     }
     #viewport:active { cursor: grabbing; }
 
+    /* Ultra-Clear Liquid Glass: hairline specular rim & high-transparency refraction */
     .hud-glass {
+      position: relative;
       background: var(--glass-bg);
-      backdrop-filter: blur(24px) saturate(135%);
-      -webkit-backdrop-filter: blur(24px) saturate(135%);
-      border: 1px solid var(--glass-border);
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 var(--glass-highlight);
+      backdrop-filter: url(#liquid-glass-refract) blur(12px) saturate(175%) brightness(1.04);
+      -webkit-backdrop-filter: blur(12px) saturate(175%) brightness(1.04);
+      border: none;
+      box-shadow:
+        0 10px 30px rgba(0, 0, 0, 0.28),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
       overflow: hidden;
+    }
+    .hud-glass::before, .hud-panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 0.65px;
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.06) 28%,
+        rgba(255, 255, 255, 0.015) 55%,
+        rgba(255, 244, 224, 0.05) 82%,
+        rgba(255, 255, 255, 0.14) 100%
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .hud-glass::after, .hud-panel::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(
+        200px circle at var(--lg-x, 22%) var(--lg-y, 8%),
+        rgba(255, 255, 255, 0.07) 0%,
+        rgba(255, 255, 255, 0.015) 45%,
+        transparent 75%
+      );
+      pointer-events: none;
+      z-index: 1;
     }
 
     .hud-panel {
+      position: relative;
       background: var(--glass-bg-strong);
-      backdrop-filter: blur(28px) saturate(140%);
-      -webkit-backdrop-filter: blur(28px) saturate(140%);
-      border: 1px solid var(--glass-border);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 var(--glass-highlight);
+      backdrop-filter: url(#liquid-glass-refract) blur(16px) saturate(180%) brightness(1.03);
+      -webkit-backdrop-filter: blur(16px) saturate(180%) brightness(1.03);
+      border: none;
+      box-shadow:
+        0 18px 48px rgba(0, 0, 0, 0.36),
+        inset 0 0.5px 0 rgba(255, 255, 255, 0.18);
       overflow: hidden;
+    }
+    /* Safari / Firefox graceful Liquid Glass (keeps specular bezel + caustics without SVG url() backdrop-filter) */
+    @supports not (backdrop-filter: url(#liquid-glass-refract)) {
+      .hud-glass {
+        backdrop-filter: blur(16px) saturate(195%) brightness(1.08);
+        -webkit-backdrop-filter: blur(16px) saturate(195%) brightness(1.08);
+      }
+      .hud-panel {
+        backdrop-filter: blur(20px) saturate(195%) brightness(1.06);
+        -webkit-backdrop-filter: blur(20px) saturate(195%) brightness(1.06);
+      }
     }
 
     .hud-scroll {
@@ -155,20 +207,30 @@
     }
 
     #viewport { touch-action: none; }
+    /* When hosted inside the native Apple SwiftUI Liquid Glass app, hide web HUD so native Liquid Glass floats cleanly over the 3D viewport */
+    body.native-apple-hud header,
+    body.native-apple-hud #left-drawer,
+    body.native-apple-hud #right-drawer,
+    body.native-apple-hud #inspector-section,
+    body.native-apple-hud #mobile-dock,
+    body.native-apple-hud #toast,
+    body.native-apple-hud #hover-tooltip {
+      display: none !important;
+    }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
     /* Native-grade Mobile Bottom-Sheet Drawers & Touch Ergonomics (< 768px) */
     @media (max-width: 767px) {
       .hud-glass {
-        background: rgba(10, 12, 18, 0.80);
-        backdrop-filter: blur(8px) saturate(120%);
-        -webkit-backdrop-filter: blur(8px) saturate(120%);
+        background: linear-gradient(155deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.015) 50%, rgba(8, 12, 20, 0.14) 100%);
+        backdrop-filter: blur(10px) saturate(175%) brightness(1.04);
+        -webkit-backdrop-filter: blur(10px) saturate(175%) brightness(1.04);
       }
       .hud-panel {
-        background: rgba(10, 12, 18, 0.88);
-        backdrop-filter: blur(10px) saturate(120%);
-        -webkit-backdrop-filter: blur(10px) saturate(120%);
+        background: linear-gradient(160deg, rgba(255, 255, 255, 0.055) 0%, rgba(10, 14, 22, 0.18) 45%, rgba(6, 9, 16, 0.26) 100%);
+        backdrop-filter: blur(12px) saturate(180%) brightness(1.03);
+        -webkit-backdrop-filter: blur(12px) saturate(180%) brightness(1.03);
       }
       #left-drawer, #right-drawer {
         top: auto !important;
@@ -214,6 +276,16 @@
   </style>
 </head>
 <body>
+  <!-- Apple Liquid Glass Optical Refraction Filter (Convex Squircle Displacement Map) -->
+  <svg aria-hidden="true" style="position:fixed;width:0;height:0;pointer-events:none;overflow:hidden">
+    <defs>
+      <filter id="liquid-glass-refract" x="-5%" y="-5%" width="110%" height="110%" color-interpolation-filters="sRGB">
+        <feImage id="lg-disp-img" x="0" y="0" width="100%" height="100%" preserveAspectRatio="none" result="dispMap" />
+        <feDisplacementMap in="SourceGraphic" in2="dispMap" scale="11" xChannelSelector="R" yChannelSelector="G" result="refracted" />
+        <feColorMatrix in="refracted" type="saturate" values="1.25" />
+      </filter>
+    </defs>
+  </svg>
   <!-- 3D WebGL Viewport -->
   <div id="viewport"></div>
 
@@ -638,8 +710,8 @@
           <div class="space-y-1">
             <span class="block text-[10px] text-slate-400">Studio Lighting</span>
             <div class="grid grid-cols-3 gap-1">
-              <button data-light="museum" class="light-preset-btn py-1 rounded-md bg-white/15 text-white text-[10.5px] font-medium transition">Museum</button>
-              <button data-light="dramatic" class="light-preset-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10.5px] transition">Dramatic</button>
+              <button data-light="museum" class="light-preset-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10.5px] transition">Museum</button>
+              <button data-light="dramatic" class="light-preset-btn py-1 rounded-md bg-white/15 text-white text-[10.5px] font-medium transition">Dramatic</button>
               <button data-light="clinical" class="light-preset-btn py-1 rounded-md bg-white/[0.04] hover:bg-white/10 text-slate-400 hover:text-white text-[10.5px] transition">Clinical</button>
             </div>
           </div>
@@ -4207,14 +4279,160 @@
     }
 
 
+
+    // =========================================================================
+    // NATIVE APPLE SWIFTUI LIQUID GLASS BRIDGE (WKWebView)
+    // =========================================================================
+    const IS_NATIVE_APPLE = new URLSearchParams(window.location.search).get('native') === '1'
+      || !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.anatomyBridge);
+    if (IS_NATIVE_APPLE) document.body.classList.add('native-apple-hud');
+
+    function postToAppleNative(payload) {
+      try {
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.anatomyBridge) {
+          window.webkit.messageHandlers.anatomyBridge.postMessage(payload);
+        }
+      } catch (_) {}
+    }
+
+    // Hook selectBone & ruler readout into native SwiftUI bridge
+    const _origSelectBoneForNative = selectBone;
+    selectBone = function(bone, flyTo = true) {
+      _origSelectBoneForNative(bone, flyTo);
+      if (IS_NATIVE_APPLE) {
+        postToAppleNative({
+          type: 'boneSelected',
+          bone: bone ? {
+            id: bone.id || '',
+            name: bone.name || '',
+            latin: bone.latin || '',
+            region: bone.region || '',
+            division: bone.division || '',
+            side: bone.side || '',
+            type: bone.type || '',
+            fma: bone.fma || '',
+            desc: bone.desc || ''
+          } : null
+        });
+      }
+    };
+
+    window.AnatomyNativeAPI = {
+      setLighting(preset) { applyStudioLighting(preset); markRenderDirty(30); },
+      setRenderMode(mode) {
+        const btn = document.querySelector(`.mode-btn[data-mode="${mode}"]`);
+        if (btn) btn.click();
+        markRenderDirty(30);
+      },
+      setExplode(pct) {
+        const sl = document.getElementById('explode-slider');
+        if (sl) { sl.value = String(pct); sl.dispatchEvent(new Event('input', { bubbles: true })); }
+        markRenderDirty(30);
+      },
+      setClip(mode, posPct, flipped) {
+        const btn = document.querySelector(`.clip-btn[data-clip="${mode}"]`);
+        if (btn) btn.click();
+        const sl = document.getElementById('clip-pos-slider');
+        if (sl && typeof posPct === 'number') { sl.value = String(posPct); sl.dispatchEvent(new Event('input', { bubbles: true })); }
+        const fl = document.getElementById('clip-flip-chk');
+        if (fl && typeof flipped === 'boolean' && fl.checked !== flipped) { fl.checked = flipped; fl.dispatchEvent(new Event('change', { bubbles: true })); }
+        markRenderDirty(30);
+      },
+      toggleRuler() {
+        const btn = document.getElementById('btn-ruler-toggle');
+        if (btn) btn.click();
+        markRenderDirty(20);
+      },
+      clearRuler() {
+        clearRuler(false);
+        markRenderDirty(20);
+      },
+      setPanMode(enabled) { setPanMode(!!enabled); markRenderDirty(15); },
+      setAutoRotate(enabled) {
+        controls.autoRotate = !!enabled;
+        markRenderDirty(30);
+      },
+      resetView() {
+        const btn = document.getElementById('btn-reset-all');
+        if (btn) btn.click();
+        markRenderDirty(45);
+      },
+      setBodyDemo(kind) {
+        const map = { walk: 'btn-body-walk', rest: 'btn-body-reset', fist: 'btn-hand-fist', open: 'btn-hand-open' };
+        const btn = document.getElementById(map[kind]);
+        if (btn) btn.click();
+        markRenderDirty(60);
+      },
+      selectBoneById(id) {
+        const item = BONE_CATALOG.find((b) => b.id === id);
+        if (item) selectBone(item, true);
+        markRenderDirty(45);
+      },
+      clearSelection() { selectBone(null, false); markRenderDirty(20); },
+      isolateSelected() {
+        const btn = document.getElementById('btn-isolate');
+        if (btn) btn.click();
+        markRenderDirty(25);
+      }
+    };
+
     (async () => {
       renderRegionChips();
       renderBoneList();
+      // Build Convex Squircle (y = (1 - (1 - x)^4)^(1/4)) Optical Refraction Map for Liquid Glass
+      (function initLiquidGlassOptics() {
+        const imgEl = document.getElementById('lg-disp-img');
+        if (imgEl && !IS_MOBILE) {
+          const S = 128;
+          const c = document.createElement('canvas'); c.width = S; c.height = S;
+          const ctx = c.getContext('2d');
+          const id = ctx.createImageData(S, S);
+          const d = id.data;
+          const bezel = 0.20; // Curved glass lip width around edge
+          for (let y = 0; y < S; y++) {
+            const ny = (y + 0.5) / S * 2 - 1;
+            for (let x = 0; x < S; x++) {
+              const nx = (x + 0.5) / S * 2 - 1;
+              // Smooth rounded-rect signed distance from outer edge
+              const ax = Math.abs(nx), ay = Math.abs(ny);
+              const edgeDist = Math.min(1 - ax, 1 - ay);
+              let dx = 0, dy = 0;
+              if (edgeDist < bezel) {
+                const u = 1 - edgeDist / bezel; // 0 at flat interior -> 1 at glass rim
+                // Convex Squircle slope derivative (Snell n=1.5 optical bend at bezel)
+                const bend = Math.pow(u, 2.2) * Math.sqrt(Math.max(0, 1 - Math.pow(1 - u, 4)));
+                const len = Math.hypot(nx, ny) || 1;
+                dx = (nx / len) * bend;
+                dy = (ny / len) * bend;
+              }
+              const i = (y * S + x) * 4;
+              d[i]     = Math.max(0, Math.min(255, Math.round(128 + dx * 127)));
+              d[i + 1] = Math.max(0, Math.min(255, Math.round(128 + dy * 127)));
+              d[i + 2] = 128;
+              d[i + 3] = 255;
+            }
+          }
+          ctx.putImageData(id, 0, 0);
+          imgEl.setAttribute('href', c.toDataURL('image/png'));
+        }
+        // Subtle live specular rim glint on desktop pointer hover over Liquid Glass surfaces
+        if (!IS_MOBILE) {
+          document.querySelectorAll('.hud-glass, .hud-panel').forEach((el) => {
+            el.addEventListener('pointermove', (e) => {
+              const r = el.getBoundingClientRect();
+              el.style.setProperty('--lg-x', `${((e.clientX - r.left) / r.width) * 100}%`);
+              el.style.setProperty('--lg-y', `${((e.clientY - r.top) / r.height) * 100}%`);
+            }, { passive: true });
+          });
+        }
+      })();
+      applyStudioLighting('dramatic');
       applyGraphicsQuality(DEFAULT_QUALITY);
       animate(performance.now());
       await initRustWasm();
       await loadSkeletonModel();
       markRenderDirty(60);
+      if (IS_NATIVE_APPLE) postToAppleNative({ type: 'ready', bones: BONE_CATALOG.map(b => ({ id: b.id, name: b.name, latin: b.latin, region: b.region, division: b.division, side: b.side })) });
     })();
   </script>
 </body>
